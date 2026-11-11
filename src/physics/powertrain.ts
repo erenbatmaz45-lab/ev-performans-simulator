@@ -28,7 +28,7 @@ import { KMH } from './constants';
 import { motorRadS, torqueFromWheelForce, wheelForceFromTorque } from './drivetrain';
 import { inverterLossW, inverterTemps, inverterThermalCurrentA, inverterTorqueCap } from './inverter';
 import { copperCoeff, motorEnvelope, motorLosses, motorThermalFactor, phaseCurrentA } from './motor';
-import { stepThermal } from './thermal';
+import { batteryCoolingW, stepThermal } from './thermal';
 import { tractionLimitN } from './tires';
 import type {
   Conditions,
@@ -56,8 +56,16 @@ export function initialState(_veh: VehicleConfig, cond: Conditions): SimState {
   };
 }
 
-export function totalAuxW(veh: VehicleConfig): number {
-  return veh.auxPowerW + veh.cooling.auxPowerW;
+/** Chiller'ın etkinlik katsayısı (çekilen ısı / kompresör elektrik gücü); otomotiv klimalarında tipik 2–3. */
+export const CHILLER_COP = 2.5;
+
+/**
+ * Toplam yardımcı yük (W): araç yardımcıları + soğutma pompaları/fanları + (varsa) chiller
+ * kompresörü. Chiller yalnız batarya hedef sıcaklığın üstündeyken çalışır.
+ */
+export function totalAuxW(veh: VehicleConfig, state: SimState): number {
+  const chiller = veh.cooling.battSink === 'chiller' ? batteryCoolingW(veh, state.tBatteryC, 0) / CHILLER_COP : 0;
+  return veh.auxPowerW + veh.cooling.auxPowerW + chiller;
 }
 
 /** Verilen motor torku ve devri için bütün elektrik/mekanik büyüklükler. */
@@ -65,7 +73,7 @@ export function electricalPoint(veh: VehicleConfig, state: SimState, torqueNm: n
   const loss = motorLosses(veh.motor, torqueNm, radS, state.tWindingC);
   const iPh = phaseCurrentA(veh.motor, torqueNm);
   const invLoss = inverterLossW(veh.inverter, iPh);
-  const aux = totalAuxW(veh);
+  const aux = totalAuxW(veh, state);
   const mech = torqueNm * radS;
   const pBatt = mech + loss.copperW + loss.ironW + invLoss + aux;
   const bp = currentForPower(veh.battery, emf(veh.battery, state), pBatt);
@@ -120,8 +128,8 @@ const THERMAL_TO_LIMITER: ReadonlyArray<readonly [keyof LimitBreakdown, Limiter]
   ['thermalBattery', 'thermal_battery'],
 ];
 
-/** Hız sınırlayıcının devreye girdiği yumuşak bölge (km/h). */
-const SPEED_LIMITER_BAND_KPH = 1.5;
+/** Hız sınırlayıcının yumuşak bölgesi (km/h): sınırın yarım bant altında kısmaya başlar, yarım bant üstünde torku sıfırlar. */
+const SPEED_LIMITER_BAND_KPH = 1.0;
 
 /**
  * Tam gazda verilebilecek en yüksek tahrik ve hangi sınırın belirlediği.
@@ -142,7 +150,7 @@ export function driveLimits(
   const radS = motorRadS(veh, v);
   const wP = Math.max(radS, 1);
   const e = emf(b, state);
-  const aux = totalAuxW(veh);
+  const aux = totalAuxW(veh, state);
 
   const fM = motorThermalFactor(m, state.tWindingC, sw.thermalMarginC);
   const fB = batteryThermalFactor(b, state.tBatteryC, sw.thermalMarginC);
@@ -203,7 +211,7 @@ export function driveLimits(
       }
     }
     if (sw.speedLimiterKph != null) {
-      const f = clamp((sw.speedLimiterKph * KMH - v) / (SPEED_LIMITER_BAND_KPH * KMH), 0, 1);
+      const f = clamp(((sw.speedLimiterKph + SPEED_LIMITER_BAND_KPH / 2) * KMH - v) / (SPEED_LIMITER_BAND_KPH * KMH), 0, 1);
       if (f < 1) {
         const limited = torque * f;
         // Sınırlayıcı yalnız gerçekten torku kıstığında etiketlenir.

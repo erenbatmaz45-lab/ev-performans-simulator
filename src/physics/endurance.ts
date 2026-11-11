@@ -70,6 +70,8 @@ export interface EnduranceOptions {
   brakeDecelMps2?: number;
 }
 
+/** Varsayılan tekrar sayısı: stok araçta ısınmanın güç düşürmeye vardığı noktayı görecek kadar uzun. */
+export const DEFAULT_REPS = 20;
 const DT = 0.02;
 const SAMPLE_EVERY = 5;
 const ACCEL_TIMEOUT_S = 40;
@@ -79,7 +81,7 @@ function isThermal(l: Limiter): boolean {
 }
 
 export function simulateRepeatedAccel(veh: VehicleConfig, cond: Conditions, opts: EnduranceOptions = {}): EnduranceResult {
-  const reps = opts.reps ?? 10;
+  const reps = opts.reps ?? DEFAULT_REPS;
   const target = (opts.targetKph ?? 100) * KMH;
   const restS = opts.restS ?? 5;
   const decel = opts.brakeDecelMps2 ?? 5;

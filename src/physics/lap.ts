@@ -89,7 +89,9 @@ export interface LapResult {
   profile: { sM: number[]; speedKph: number[] };
 }
 
-const DS = 2;
+const DS = 4;
+/** Varsayılan tur sayısı (~15 dakikalık pist seansı). */
+export const DEFAULT_LAPS = 12;
 const V_CAP = 120; // m/s
 
 export function simulateLaps(
@@ -97,7 +99,7 @@ export function simulateLaps(
   cond: Conditions,
   opts: { laps?: number; track?: Track } = {},
 ): LapResult {
-  const laps = opts.laps ?? 8;
+  const laps = opts.laps ?? DEFAULT_LAPS;
   const track = opts.track ?? SAMPLE_TRACK;
   // Pist ayrıklaştırma: her düğümün eğriliği.
   const kappa: number[] = [];
@@ -130,16 +132,16 @@ export function simulateLaps(
   let timedT = 0;
 
   let v = Math.min(vCorner[0], 20);
+  // Her düğümde bir önceki turda görülen fren diski sıcaklığı (frenleme sınırı bununla hesaplanır).
+  const discAt = new Array<number>(N).fill(state.tBrakeC);
   for (let lap = 0; lap <= laps; lap++) {
-    // Geriye doğru geçiş: bu turun başındaki fren diski sıcaklığıyla frenleme sınırı.
-    const discC = state.tBrakeC;
     const vB = vCorner.slice();
     for (let sweep = 0; sweep < 2; sweep++) {
       for (let k = N - 1; k >= 0; k--) {
         const kn = (k + 1) % N;
         const vn = vB[kn];
-        const lim = brakeLimit(veh, vn, discC, vn * vn * kappa[kn]);
-        if (lim.limitedBy === 'brake' && lap >= 1 && firstFadeLap == null && discC > veh.brakes.fadeStartC) {
+        const lim = brakeLimit(veh, vn, discAt[kn], vn * vn * kappa[kn]);
+        if (lim.limitedBy === 'brake' && lap >= 1 && firstFadeLap == null && discAt[kn] > veh.brakes.fadeStartC) {
           firstFadeLap = lap;
         }
         vB[k] = Math.min(vCorner[k], Math.sqrt(vn * vn + 2 * lim.decel * DS));
@@ -177,6 +179,7 @@ export function simulateLaps(
       }
       const dt = DS / Math.max(0.5 * (v + vNext), 0.5);
       advanceState(veh, state, point, v, cond.ambientC, dt, brakeHeat);
+      discAt[k] = state.tBrakeC;
       t += dt;
       lapT += dt;
       if (lap >= 1) {

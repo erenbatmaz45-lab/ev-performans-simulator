@@ -1,0 +1,443 @@
+{
+  "calibration": {
+    "cycleKeys": [
+      "UDDS_1",
+      "HWY_1",
+      "US06_1"
+    ],
+    "auxPowerW": 198.6530138888889,
+    "capacityAh": 173.5324877489028,
+    "battery": {
+      "socLo": 0.861,
+      "socHi": 0.975,
+      "ocvPackAtLoV": 386.82065006195256,
+      "ocvPackAtHiV": 401.6415311229525,
+      "r0Ohm": 0.036503153825028695,
+      "r1Ohm": 0.0504108061977394,
+      "tau1S": 40,
+      "rmseV": 0.2702830723113316
+    },
+    "motor": {
+      "kCopper": 0.02226621715639391,
+      "kIron": 1.5334472336516303,
+      "kLoad": 0.036453436061376285,
+      "copperRefTempC": 40.56621781115879,
+      "rmseW": 537.3607087553798
+    },
+    "road": {
+      "rotatingMassKg": 51.50817611190428,
+      "crr": 0.0088871823273547,
+      "rollSpeedCoeffNPerMps": 1.9863949992578367,
+      "rmseN": 115.57493917970893,
+      "freeFitCdA": 0.6198438071747507
+    },
+    "regen": {
+      "share": 0.8733053119041556,
+      "powerCapKw": 42.80412850222748,
+      "torqueCapNm": 191.342
+    },
+    "thermal": {
+      "cWindingJPerK": 2353.695894699872,
+      "rWindingStatorKPerW": 0.1134981633165863,
+      "cStatorJPerK": 5875.04381275634,
+      "rStatorCoolantKPerW": 0.01386875,
+      "coolantHeatCapJPerK": 74935.85855820586,
+      "radiatorG0WPerK": 176.64082031249998,
+      "radiatorG1WPerKPerMps": 2.8337800346120674,
+      "rSensorCoolantKPerW": 0.0001,
+      "rmseC": 0.6567563096058632
+    }
+  },
+  "loco": [
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "torque",
+      "label": "Motor torku",
+      "unit": "Nm",
+      "mae": 4.5355230483096785,
+      "nrmsePct": 3.331456577849244,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 2.143837812745822,
+      "nrmsePct": 2.770013535694656,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 0.4534795207343642,
+      "nrmsePct": 9.520140913215034,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.030619433655261593,
+      "nrmsePct": 1.7194223610905506,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 1.6150017003396058,
+      "nrmsePct": 12.509912336380074,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 1.2652046482089176,
+      "nrmsePct": 29.435571941132338,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "tahmin",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": -1.365439804126042
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 0.595221124307697,
+      "nrmsePct": 0.5811406504236065,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 0.5156199329051699,
+      "nrmsePct": 10.343448586258958,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.07505196856318419,
+      "nrmsePct": 3.778692676201461,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 1.0549451556050253,
+      "nrmsePct": 7.930053931936183,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 1.1288564473023102,
+      "nrmsePct": 26.75671124336253,
+      "diffPct": null
+    },
+    {
+      "heldOut": "UDDS",
+      "mode": "dogrulama",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": 1.2113705680804272
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "torque",
+      "label": "Motor torku",
+      "unit": "Nm",
+      "mae": 1.6057224379963049,
+      "nrmsePct": 1.4166086628532513,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 2.320619086146293,
+      "nrmsePct": 1.8900660924918666,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 0.17200312250303934,
+      "nrmsePct": 2.40328933540271,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.09085322147232418,
+      "nrmsePct": 3.1804799322650545,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 0.5916526363153238,
+      "nrmsePct": 9.2807296704201,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 0.3942245245645538,
+      "nrmsePct": 24.606673712884295,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "tahmin",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": 5.478513801471335
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 1.385266560190998,
+      "nrmsePct": 0.9742332180201134,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 0.14937580025814862,
+      "nrmsePct": 2.0250947463166793,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.08720933162442707,
+      "nrmsePct": 3.0129938920128265,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 0.5818049076699222,
+      "nrmsePct": 9.101211903882236,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 0.39457434798670976,
+      "nrmsePct": 24.56005269874739,
+      "diffPct": null
+    },
+    {
+      "heldOut": "HWY",
+      "mode": "dogrulama",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": 4.861371732510444
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "torque",
+      "label": "Motor torku",
+      "unit": "Nm",
+      "mae": 6.900411120579951,
+      "nrmsePct": 3.084614407332223,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 6.274843365409038,
+      "nrmsePct": 2.610331136775402,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 0.9986954058281828,
+      "nrmsePct": 6.534448076722117,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.025124441164998946,
+      "nrmsePct": 0.8284132611670615,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 1.1718260569810097,
+      "nrmsePct": 5.706640660312051,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 0.5876012420529366,
+      "nrmsePct": 16.769918645740738,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "tahmin",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": 1.1888334005118273
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "current",
+      "label": "Batarya akımı",
+      "unit": "A",
+      "mae": 2.010837535190407,
+      "nrmsePct": 0.7923886480602194,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "voltage",
+      "label": "Batarya gerilimi",
+      "unit": "V",
+      "mae": 1.1370831894799793,
+      "nrmsePct": 7.333766179083426,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "soc",
+      "label": "SOC",
+      "unit": "%",
+      "mae": 0.08346758910719469,
+      "nrmsePct": 2.76213449495034,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "motorTemp",
+      "label": "Motor sıcaklığı",
+      "unit": "°C",
+      "mae": 0.7989392648195464,
+      "nrmsePct": 3.843671915237993,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "inverterTemp",
+      "label": "Inverter sıcaklığı",
+      "unit": "°C",
+      "mae": 0.6040394823835487,
+      "nrmsePct": 16.167555151371946,
+      "diffPct": null
+    },
+    {
+      "heldOut": "US06",
+      "mode": "dogrulama",
+      "signal": "energy",
+      "label": "Döngü enerjisi",
+      "unit": "Wh",
+      "mae": null,
+      "nrmsePct": null,
+      "diffPct": -3.8605006454872934
+    }
+  ]
+}
