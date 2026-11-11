@@ -580,7 +580,7 @@ export const CATALOG: ModCategory[] = [
         short: '6,0',
         name: 'Çok uzun 6,0:1',
         description: 'Yüksek hız için; kalkış zayıflar. Güçlendirilmiş dişli (650 Nm).',
-        source: 'Varsayım.',
+        source: 'Varsayım: yüksek hız amaçlı özel nihai oran; dişli tork kapasitesi de varsayımdır (ölçüm yok).',
         apply: (v) => {
           v.gear.label = 'Çok uzun 6,0:1';
           v.gear.ratio = 6.0;
