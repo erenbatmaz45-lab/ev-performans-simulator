@@ -81,8 +81,10 @@ export function buildWarnings(r: FullResult, stock: FullResult): Warning[] {
     const rep = en.reps[en.firstDerateRep - 1];
     const first = en.reps[0].time0to100S;
     const last = en.reps[en.reps.length - 1].time0to100S;
+    // Güç düşürme son tekrarda yeni başlıyor ve süreyi henüz etkilemiyorsa yalnız bilgi ver.
+    const barely = first != null && last != null && last - first < 0.02;
     w.push({
-      severity: en.firstDerateRep <= 3 ? 'kritik' : 'uyarı',
+      severity: barely ? 'bilgi' : en.firstDerateRep <= 3 ? 'kritik' : 'uyarı',
       code: 'endurance-derate',
       title: 'Arka arkaya hızlanmada ısınıp güç düşürüyor',
       detail: `${en.firstDerateRep}. hızlanmada "${LIMITER_LABELS[rep.thermalLimiter ?? 'none']}" devreye giriyor. 0-100 süresi ${first != null ? f2(first) : '—'} s → ${last != null ? f2(last) : '100 km/h\'e ulaşamıyor'}${last != null ? ' s' : ''} (${en.reps.length} tekrar). Tepe sargı ${f0(en.peakWindingC)} °C, inverter jonksiyonu ${f0(en.peakJunctionC)} °C.`,

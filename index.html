@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EV Performans Modifiye Simülatörü</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">⚡</span>
+        <div>
+          <h1>EV Performans Modifiye Simülatörü</h1>
+          <p>Taban araç: 2019 Nissan Leaf e+ · model Argonne dinamometre verisiyle doğrulandı</p>
+        </div>
+      </div>
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="sim" role="tab">Simülasyon</button>
+        <button class="tab" data-tab="compare" role="tab">Paket Karşılaştırma</button>
+        <button class="tab" data-tab="tests" role="tab">Araba Testleri</button>
+      </nav>
+    </header>
+
+    <main>
+      <section id="view-sim" class="view active">
+        <div class="sim-grid">
+          <aside class="panel mods" id="mods-panel"></aside>
+
+          <div class="center">
+            <div class="panel scene-panel">
+              <div class="scene-wrap">
+                <div class="scene-canvas">
+                  <canvas id="scene"></canvas>
+                  <div class="hud" id="hud"></div>
+                </div>
+                <div class="part-info" id="part-info"></div>
+              </div>
+              <div class="part-chips" id="part-chips"></div>
+            </div>
+            <div class="panel" id="bottleneck-panel"></div>
+            <div class="chart-grid">
+              <div class="panel chart-card">
+                <h3>Hız – zaman (tam gaz)</h3>
+                <div class="chart-box"><canvas id="chart-speed"></canvas></div>
+              </div>
+              <div class="panel chart-card">
+                <h3>Tekerlek gücü ve torku (hıza göre)</h3>
+                <div class="chart-box"><canvas id="chart-power"></canvas></div>
+              </div>
+              <div class="panel chart-card wide">
+                <div class="chart-head">
+                  <h3 id="sustain-title">Kalıcı performans</h3>
+                  <div class="seg" id="sustain-toggle">
+                    <button class="seg-btn active" data-mode="accel">Tekrarlı hızlanma</button>
+                    <button class="seg-btn" data-mode="lap">Pist turu</button>
+                  </div>
+                </div>
+                <div class="chart-pair">
+                  <div class="chart-box"><canvas id="chart-temp"></canvas></div>
+                  <div class="chart-box"><canvas id="chart-sustain"></canvas></div>
+                </div>
+                <p class="chart-note" id="sustain-note"></p>
+              </div>
+            </div>
+          </div>
+
+          <aside class="panel results" id="results-panel"></aside>
+        </div>
+      </section>
+
+      <section id="view-compare" class="view"></section>
+      <section id="view-tests" class="view"></section>
+    </main>
+
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>
