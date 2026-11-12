@@ -6,10 +6,11 @@ import { computeEffects } from '../src/analysis/effects';
 import { buildWarnings } from '../src/analysis/warnings';
 import type { ErrorMetrics } from '../src/physics/metrics';
 import { keyMetrics, type FullResult } from '../src/physics/simulate';
-import { PRESETS, presetSelection } from '../src/vehicle/catalog';
+import { CATALOG, PRESETS, presetSelection } from '../src/vehicle/catalog';
 import { DEFAULT_CONDITIONS, LEAF_CALIBRATION, LOCO_ROWS, simulateSelection, simulateStock } from '../src/vehicle/garage';
 import { loadLeafCycles } from '../src/validation/data';
 import { MODE_LABELS, runLeafValidation } from '../src/validation/leafValidation';
+import { leafParameterTable } from '../src/validation/parameters';
 
 const f = (x: number | null | undefined, d = 2): string => (x == null || !Number.isFinite(x) ? '—' : x.toFixed(d));
 
@@ -67,3 +68,19 @@ for (const p of PRESETS) {
     console.log(`  ⟶ ${e.categoryName}: ${e.noEffect ? 'ETKİSİZ' : e.lines.map((l) => `${l.label} ${l.text}`).join(', ')}${e.note ? ` — ${e.note}` : ''}`);
   }
 }
+
+console.log('');
+console.log('## Modifiye kademeleri ve kaynakları');
+console.log('');
+console.log('| Kategori | Kademe | Ne değişiyor | Değerlerin kaynağı |');
+console.log('|---|---|---|---|');
+for (const c of CATALOG) {
+  for (const t of c.tiers) console.log(`| ${c.name} | ${t.name} | ${t.description} | ${t.source} |`);
+}
+
+console.log('');
+console.log('## Model değerlerinin kaynağı');
+console.log('');
+console.log('| Değer | Sayı | Sınıf | Nasıl elde edildi |');
+console.log('|---|---|---|---|');
+for (const p of leafParameterTable(LEAF_CALIBRATION)) console.log(`| ${p.name} | ${p.value} | ${p.kind} | ${p.note} |`);

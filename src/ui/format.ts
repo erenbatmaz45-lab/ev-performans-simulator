@@ -2,7 +2,9 @@
 
 export function fmt(x: number | null | undefined, digits = 0): string {
   if (x == null || !Number.isFinite(x)) return '—';
-  return x.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  // Yuvarlanınca sıfır olan küçük negatifleri "-0" yerine "0" göster.
+  const v = Math.abs(x) < 0.5 * Math.pow(10, -digits) ? 0 : x;
+  return v.toLocaleString('tr-TR', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 }
 
 export function fmtSigned(x: number | null | undefined, digits = 0): string {

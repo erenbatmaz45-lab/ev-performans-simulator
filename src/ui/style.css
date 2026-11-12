@@ -373,7 +373,7 @@ main {
 .hud {
   position: absolute;
   left: 10px;
-  top: 10px;
+  bottom: 10px;
   background: rgba(14, 19, 25, 0.78);
   border: 1px solid var(--border);
   border-radius: 8px;

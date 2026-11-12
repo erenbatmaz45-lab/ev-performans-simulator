@@ -309,7 +309,8 @@ export class Scene3D {
     this.scene.add(edges);
 
     // Aerodinamik eklentiler (kademeye göre görünür)
-    const aeroMat = (): THREE.MeshStandardMaterial => new THREE.MeshStandardMaterial({ color: 0x22272e, roughness: 0.4 });
+    const aeroMat = (): THREE.MeshStandardMaterial =>
+      new THREE.MeshStandardMaterial({ color: 0xf5a524, roughness: 0.45, emissive: 0x5a3a00, emissiveIntensity: 0.6 });
     const wingBlade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.03, 1.55), aeroMat());
     wingBlade.position.set(-2.05, 1.68, 0);
     const standL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.03), aeroMat());
