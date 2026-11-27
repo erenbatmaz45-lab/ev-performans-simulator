@@ -105,6 +105,23 @@ describe('powertrain', () => {
     expect(regenPoint(veh, s, 0, 4000).point.motorTorqueNm).toBeCloseTo(0, 9);
   });
 
+  it('rejenerasyon düşük hızda kalibre edilen sönüm hızının altında hızla orantılı azalır', () => {
+    const s = state0(veh);
+    const vs = veh.software.regenFadeSpeedMps;
+    expect(vs).toBeGreaterThan(0);
+    expect(vs).toBeLessThan(2); // eski 2 m/s varsayımından küçük (veri daha geç sönümlendiğini gösterdi)
+    const full = regenPoint(veh, s, vs, 2000).point.motorTorqueNm;
+    const half = regenPoint(veh, s, vs / 2, 2000).point.motorTorqueNm;
+    expect(full).toBeLessThan(0);
+    expect(half / full).toBeCloseTo(0.5, 6);
+    // Sönüm hızının üstünde (ör. 1 m/s ≈ 3,6 km/h) tam rejeneratif tork verilir.
+    const at1 = regenPoint(veh, s, 1, 2000).point.motorTorqueNm;
+    const at2 = regenPoint(veh, s, 2, 2000).point.motorTorqueNm;
+    expect(at1 / at2).toBeCloseTo(1, 6);
+    const slow = { ...veh, software: { ...veh.software, regenFadeSpeedMps: 2 } };
+    expect(regenPoint(slow, s, 1, 2000).point.motorTorqueNm / at2).toBeCloseTo(0.5, 6);
+  });
+
   it('advanceState: deşarj SOC düşürür, kayıplar sargıyı ısıtır', () => {
     const s = state0(veh);
     const p = electricalPoint(veh, s, 300, motorRadS(veh, 15));

@@ -105,6 +105,8 @@ export interface SoftwareParams {
   /** Rejeneratif frenleme: tekerlek fren talebinin motorla karşılanan oranı ve güç tavanı. */
   regenShare: number;
   regenPowerCapKw: number;
+  /** Rejeneratif torkun düşük hızda doğrusal olarak sıfıra indiği hız (m/s); altında tork ∝ hız. */
+  regenFadeSpeedMps: number;
 }
 
 export interface CoolingParams {

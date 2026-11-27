@@ -13,7 +13,8 @@
     "calibrate": "tsx scripts/calibrate.ts",
     "report": "tsx scripts/report.ts",
     "verify": "tsx scripts/verify.ts",
-    "belge": "tsx scripts/belge.ts"
+    "belge": "tsx scripts/belge.ts",
+    "analiz": "tsx scripts/analiz.ts"
   },
   "dependencies": {
     "chart.js": "^4.6.1",

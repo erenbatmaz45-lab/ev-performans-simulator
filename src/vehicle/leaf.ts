@@ -33,6 +33,8 @@ export const LEAF_SPECS = {
   trackWidthM: 1.54,
   /** Yayımlanmış 0-100 km/h: 6,9 s (ev-database) ile 7,3 s (arenaev) arasında — çapraz kontrol için. */
   published0to100S: [6.9, 7.3] as const,
+  /** EPA etiket menzili (fueleconomy.gov): SV/SL Plus 215 mi ≈ 346 km, S Plus 226 mi ≈ 364 km — yalnız çapraz kontrol için. */
+  publishedEpaRangeKm: [346, 364] as const,
 } as const;
 
 /** [VARSAYIM] Ölçülmeyen, literatürden alınan stok değerler. */
@@ -156,6 +158,14 @@ export interface LeafCalibration {
     share: number;
     powerCapKw: number;
     torqueCapNm: number;
+    /** Şarj sınırına dayandığı için (akım sabit, tork değişiyor) pay uydurmasından çıkarılan örnek sayısı. */
+    chargeLimitedExcluded: number;
+    /** Düşük hız sönüm hızı (m/s): ızgara taramasında frenleme torku hatasını en aza indiren değer. */
+    fadeSpeedMps: number;
+    /** Izgaradaki her aday için düşük hız frenleme örneklerinde tork RMSE'si (Nm) — belgelemek için. */
+    fadeScan: Array<{ speedMps: number; rmseNm: number }>;
+    /** Taramaya giren örnek sayısı. */
+    fadeSamples: number;
   };
   thermal: {
     cWindingJPerK: number;
@@ -281,6 +291,7 @@ export function buildLeaf(cal: LeafCalibration, baseMassKg: number, name: string
       thermalMarginC: 0,
       regenShare: cal.regen.share,
       regenPowerCapKw: cal.regen.powerCapKw,
+      regenFadeSpeedMps: cal.regen.fadeSpeedMps,
     },
     cooling: {
       label: 'Stok (motor/inverter sıvı, batarya pasif)',

@@ -8,7 +8,7 @@
  *  C. Fiziksel tutarlılık: simülasyon çıktıları enerji korunumu, yük sayımı ve sınırlar
  *                        açısından denetlenir.
  *  D. Yeniden üretilebilirlik: kalibrasyon ve karşılaştırma baştan çalıştırılır; kayıtlı
- *                        dosya ve README tablosuyla aynı olmalıdır.
+ *                        dosya, README tablosu ve docs/HATA-ANALIZI.md ile aynı olmalıdır.
  *  E. Sağlamlık taraması: bütün hazır paketler, her kademe tek başına, 40 karışık paket ve
  *                        uç koşullar simüle edilir; anlamsız sayı (NaN, sonsuz, negatif süre)
  *                        aranır.
@@ -23,8 +23,11 @@ import { DRIVE_PRESETS, simulateDrive } from '../src/physics/drive';
 import { RANGE_CYCLE_SOC, steadyConsumptionWhPerKm } from '../src/physics/range';
 import { simulateVehicle, type FullResult } from '../src/physics/simulate';
 import type { Conditions } from '../src/physics/types';
+import { MAPE_THRESHOLD_FRACTION } from '../src/physics/metrics';
 import { calibrate } from '../src/validation/calibrate';
 import { loadLeafCycles, standardCycles } from '../src/validation/data';
+import { buildErrorAnalysis } from '../src/validation/errorAnalysis';
+import { renderErrorAnalysisMarkdown } from '../src/validation/errorAnalysisReport';
 import { MODE_LABELS, runLeafValidation } from '../src/validation/leafValidation';
 import { applySelection, CATALOG, PRESETS, presetSelection, stockSelection, type Selection } from '../src/vehicle/catalog';
 import { LEAF_CALIBRATION, STOCK_VEHICLE } from '../src/vehicle/garage';
@@ -160,6 +163,7 @@ for (const c of loaded) {
 // Hata ölçülerinin bağımsız yeniden hesabı (ham dosyadan).
 {
   let worst = 0;
+  let worstPct = 0;
   let count = 0;
   for (const v of validations) {
     const ts = raw.cycles[v.cycleKey].timeseries;
@@ -182,10 +186,25 @@ for (const c of loaded) {
       const rmse = Math.sqrt(sq / meas.length);
       const rep = v.errors.find((e) => e.key === key)!.metrics;
       worst = Math.max(worst, Math.abs(mae - rep.mae), Math.abs(rmse - rep.rmse));
+      // Klasik ve eşikli MAPE: aralık ve eşik de ayrı kodla.
+      const lim = MAPE_THRESHOLD_FRACTION * (Math.max(...meas) - Math.min(...meas));
+      const ape = meas.map((m, i) => (m !== 0 ? Math.abs(sim[i] - m) / Math.abs(m) : NaN));
+      const all = ape.filter((x) => !Number.isNaN(x));
+      const thr = ape.filter((x, i) => !Number.isNaN(x) && Math.abs(meas[i]) > lim);
+      const mape = (all.reduce((s, x) => s + x, 0) / all.length) * 100;
+      const mapeThr = (thr.reduce((s, x) => s + x, 0) / thr.length) * 100;
+      worstPct = Math.max(worstPct, Math.abs(mape - rep.mapePct!), Math.abs(mapeThr - rep.mapeThrPct!));
+      if (thr.length !== rep.mapeThrN) worstPct = Infinity;
       count++;
     }
   }
   check('B. Bağımsız hesap', 'Hata tablosundaki MAE ve RMSE, ham dosyadan ayrı kodla yeniden hesaplanınca aynı çıkıyor', worst < 1e-9, `${count} sinyal × mod karşılaştırıldı; en büyük fark ${worst.toExponential(1)}`);
+  check(
+    'B. Bağımsız hesap',
+    `Klasik MAPE ve eşikli MAPE (|ölçüm| > aralığın %${f(MAPE_THRESHOLD_FRACTION * 100, 0)}'i) ayrı kodla yeniden hesaplanınca aynı çıkıyor`,
+    worstPct < 1e-9,
+    `${count} sinyal × mod; en büyük fark ${worstPct.toExponential(1)} yüzde puanı`,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -341,6 +360,11 @@ function maxRelDiff(a: unknown, b: unknown): number {
     }
   }
   check('D. Yeniden üretilebilirlik', 'README hata tablosundaki sayılar kodun şu anki çıktısıyla aynı', missing === 0, `${rows} satırın ${rows - missing} tanesi eşleşti`);
+
+  const docPath = fileURLToPath(new URL('../docs/HATA-ANALIZI.md', import.meta.url));
+  const doc = readFileSync(docPath, 'utf8');
+  const freshDoc = renderErrorAnalysisMarkdown(buildErrorAnalysis(LEAF_CALIBRATION, loaded, validations), validations);
+  check('D. Yeniden üretilebilirlik', 'Hata analizi belgesi (docs/HATA-ANALIZI.md) kodun şu anki çıktısıyla aynı', doc === freshDoc, doc === freshDoc ? `${freshDoc.split('\n').length} satır birebir aynı` : '`npm run analiz` ile yeniden üretin');
 }
 
 // ---------------------------------------------------------------------------

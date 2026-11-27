@@ -12,6 +12,7 @@ import { RANGE_CRITICAL_DROP, RANGE_WARN_DROP } from '../src/analysis/warnings';
 import { ACCEL_DT } from '../src/physics/acceleration';
 import { FRONT_BRAKE_SHARE } from '../src/physics/brakes';
 import { AIR_DENSITY, COPPER_TEMP_COEFF, G_ACCEL } from '../src/physics/constants';
+import { MAPE_THRESHOLD_FRACTION } from '../src/physics/metrics';
 import { DRIVE_LIMITS, TRANSITION_ACCEL, TRANSITION_DECEL, TRANSITION_LABELS, type Transition } from '../src/physics/drive';
 import { DEFAULT_REPS } from '../src/physics/endurance';
 import { PF_TIMES_EFF } from '../src/physics/inverter';
@@ -156,6 +157,7 @@ const SPEC_INFO: Record<keyof typeof LEAF_SPECS, [string, string, string, string
   wheelbaseM: ['Dingil mesafesi', `${num(LEAF_SPECS.wheelbaseM, 2)} m`, 'Nissan', 'Teyit edilemedi'],
   trackWidthM: ['İz genişliği', `${num(LEAF_SPECS.trackWidthM, 2)} m`, 'Nissan', 'Teyit edilemedi'],
   published0to100S: ['Yayımlanan 0-100 km/h', `${num(LEAF_SPECS.published0to100S[0], 1)}–${num(LEAF_SPECS.published0to100S[1], 1)} s`, 'ev-database.org (6,9), arenaev.com (7,3)', 'İnternetten teyit edildi; yalnız çapraz kontrol için kullanılır'],
+  publishedEpaRangeKm: ['Yayımlanan EPA menzili', `${LEAF_SPECS.publishedEpaRangeKm[0]}–${LEAF_SPECS.publishedEpaRangeKm[1]} km`, 'EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, S Plus 226 mi)', 'Önceki README\'den koda taşındı; bu turda yeniden teyit edilmedi. Yalnız çapraz kontrol için kullanılır'],
 };
 table(
   ['Değer', 'Sayı', 'Kaynak', 'Teyit'],
@@ -182,7 +184,8 @@ table(
     ['Yuvarlanma direnci katsayısı Crr', num(cal.road.crr, 5), 'Aynı regresyonun sabit terimi', 'aynı'],
     ['Hıza bağlı direnç c1', `${num(cal.road.rollSpeedCoeffNPerMps, 2)} N/(m/s)`, 'Aynı regresyonun hız terimi', 'aynı'],
     ['Serbest uydurulan Cd·A (yalnız karşılaştırma)', `${num(cal.road.freeFitCdA, 3)} m²`, 'Aynı regresyona v² terimi eklenerek', `yayımlanan ${num(LEAF_SPECS.cd * LEAF_SPECS.frontalAreaM2, 3)} m²`],
-    ['Rejenerasyon payı', `${num(cal.regen.share * 100, 1)} %`, 'Frenleme örneklerinde motor torku / gereken tork', '—'],
+    ['Rejenerasyon payı', `${num(cal.regen.share * 100, 1)} %`, `Frenleme örneklerinde motor torku / gereken tork; batarya şarj sınırına dayanmış ${cal.regen.chargeLimitedExcluded} örnek dışarıda`, '—'],
+    ['Rejenerasyon düşük hız sönüm hızı', `${num(cal.regen.fadeSpeedMps, 2)} m/s`, `Izgara taraması (${cal.regen.fadeScan.map((x) => num(x.speedMps, 2)).join(', ')} m/s); 15 km/h altındaki ${cal.regen.fadeSamples} frenleme örneği`, `tork RMSE ${num(cal.regen.fadeScan.find((x) => x.speedMps === cal.regen.fadeSpeedMps)!.rmseNm, 1)} Nm (2 m/s'de ${num(cal.regen.fadeScan.find((x) => x.speedMps === 2)!.rmseNm, 1)} Nm)`],
     ['Rejenerasyon güç tavanı', `${num(cal.regen.powerCapKw, 1)} kW`, 'Veride görülen en büyük değer', '—'],
     ['Rejenerasyon tork tavanı', `${num(cal.regen.torqueCapNm, 0)} Nm`, 'Veride görülen en büyük değer', '—'],
     ['Sargı ısı kapasitesi C_w', `${num(cal.thermal.cWindingJPerK, 0)} J/K`, 'Isıl ağ uydurması (desen araması)', `sıcaklık RMSE ${num(cal.thermal.rmseC, 2)} °C`],
@@ -535,7 +538,8 @@ code(
   'İvme (merkezi fark):  a_i = (v_{i+1} − v_{i−1}) / (t_{i+1} − t_{i−1})',
   'Tahmin Modu:    F = m_etkin·a + F_yol(v)',
   '                F ≥ 0 → T = F·r/(G·η)   (sınırlar içinde)',
-  '                F < 0 → T = −min( pay·|F|·r·η/G , rejenerasyon sınırları )',
+  '                F < 0 → T = −min( pay·|F|·r·η/G , rejenerasyon sınırları ) · min(1, v / v_s)',
+  `                v_s = düşük hız sönüm hızı (stokta ${num(cal.regen.fadeSpeedMps, 2)} m/s, veriden; bkz. 2.18 adım 6)`,
   'Doğrulama Modu: T = ölçülen motor torku',
   'Sonra 2.9\'daki güç bütçesinden akım ve gerilim; 2.1 ve 2.4 ile SOC ve sıcaklıklar ilerletilir.',
   'Döngü enerjisi = ∫ V·I dt (yamuk kuralı);  tüketim = enerji / mesafe',
@@ -607,8 +611,13 @@ code(
   'MAE   = ortalama( |sim − ölçüm| )',
   'RMSE  = √ ortalama( (sim − ölçüm)² )',
   'MAPE  = ortalama( |sim − ölçüm| / |ölçüm| ) · 100          klasik yüzde hata; ölçüm ≈ 0 iken şişer',
+  `MAPE_e = aynı ortalama, yalnız |ölçüm| > e·(maks − min)     eşikli yüzde hata, e = %${num(MAPE_THRESHOLD_FRACTION * 100, 0)}`,
   'wMAPE = Σ|sim − ölçüm| / Σ|ölçüm| · 100                    ölçüm ≈ 0 örnekleri şişirmez',
   'nRMSE = RMSE / ( maks(ölçüm) − min(ölçüm) ) · 100           ölçüm aralığına göre; sıfıra duyarsız',
+);
+p(
+  `Eşik neden aralığın %${num(MAPE_THRESHOLD_FRACTION * 100, 0)}'i: örnekler |ölçüm|/aralık oranına göre gruplanınca örnek başına yüzde hata bu eşiğin altında 1/|ölçüm| gibi patlar, üstünde ise aşağı yukarı sabit kalır. ` +
+    'Sayılarla gerekçe ve hangi örneklerin klasik MAPE\'yi şişirdiği: [HATA-ANALIZI.md](HATA-ANALIZI.md) (`npm run analiz`).',
 );
 
 p('### 2.18 Kalibrasyon formülleri — `src/validation/calibrate.ts`');
@@ -621,8 +630,12 @@ code(
   '                   (negatif olmayan en küçük kareler)',
   '5) Yol yükü:       T·G·η/r − ½ρCdA·v² = m_etkin·a + F0 + c1·v          (yalnız T > 1 Nm, v > 1 m/s)',
   '                   dönen kütle = m_etkin − m_test ;  Crr = F0/(m·g)',
-  '6) Rejenerasyon:   pay = Σ(x·y)/Σ(x²),  x = |F_talep|·r·η/G,  y = −T      (frenleme örnekleri)',
+  '6) Rejenerasyon:   pay = Σ(x·y)/Σ(x²),  x = |F_talep|·r·η/G,  y = −T      (frenleme örnekleri, v > 3 m/s)',
+  '                   şarj sınırına dayanmış örnekler dışarıda: |I_i − I_{i±1}| ≤ 1 A, I ≤ −5 A ve',
+  '                   |T_{i+1} − T_{i−1}| > 0,1·|T_i|  (akım sabitken tork değişiyor → BMS sınırı)',
   '                   güç ve tork tavanı = veride görülen en büyük değer',
+  `                   sönüm hızı v_s: {${cal.regen.fadeScan.map((x) => num(x.speedMps, 2)).join('; ')}} m/s ızgarasında, 0,05 m/s < v < 15 km/h`,
+  '                   frenleme örneklerinde ölçülen ile −min(pay·|F|·r·η/G, tavanlar)·min(1, v/v_s) arasındaki RMSE en küçük olan',
   '7) Isıl ağ:        ölçülen torkla sürülen 2.4 modelinin motor ve inverter sıcaklığı RMSE\'sini',
   '                   en aza indiren 8 parametre (sabit başlangıçlı desen araması)',
 );

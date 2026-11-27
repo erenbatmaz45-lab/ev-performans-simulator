@@ -249,11 +249,10 @@ export function driveAtForce(
   return { point: electricalPoint(veh, state, torque, motorRadS(veh, speedMps)), limiter: 'none', saturated: false };
 }
 
-/** Rejeneratif frenlemenin düşük hızda sönümlendiği hız (m/s) — bu hızın altında doğrusal azalır. */
-const REGEN_FADE_SPEED = 2.0;
-
 /**
  * Rejeneratif frenleme çalışma noktası.
+ * Düşük hızda tork `software.regenFadeSpeedMps` altında hızla orantılı sıfıra iner
+ * (stok Leaf için bu hız veriden kalibre edilir; bkz. validation/calibrate.ts adım 6).
  * @param brakeForceDemandN tekerlekte istenen toplam fren kuvveti (N, pozitif)
  * @returns çalışma noktası ve motorun karşıladığı tekerlek fren kuvveti (N, pozitif)
  */
@@ -279,7 +278,7 @@ export function regenPoint(
     // Bataryanın kabul ettiği güç; motor+inverter kayıpları için ~%10 pay.
     chargeLimitPowerW(veh.battery, e, fB) / (0.9 * wP),
   ];
-  const fade = clamp(speedMps / REGEN_FADE_SPEED, 0, 1);
+  const fade = clamp(speedMps / Math.max(sw.regenFadeSpeedMps, 1e-3), 0, 1);
   const torque = -Math.min(...caps) * fade;
   const point = electricalPoint(veh, state, torque, radS);
   return { point, regenWheelForceN: Math.abs(point.wheelForceN) };

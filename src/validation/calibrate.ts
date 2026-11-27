@@ -15,6 +15,9 @@
  *  5. Yol yükü          : tahrik örneklerinde T·G·η/r − ½ρCdA·v² = m_etkin·a + F0 + c1·v
  *                         → dönen kütle, Crr, c1. (Cd·A sabit; serbest uydurma yalnız karşılaştırma için.)
  *  6. Rejenerasyon      : frenleme örneklerinde −T = pay·|F_talep|·r·η/G; güç/tork tavanı = veride görülen en büyük.
+ *                         Düşük hız sönüm hızı v_s (tork, v < v_s iken v/v_s ile çarpılır): 15 km/h altındaki
+ *                         frenleme örneklerinde tork RMSE'sini en aza indiren ızgara değeri. (Önceden 2 m/s
+ *                         varsayılıyordu; veri rejenerasyonun ~1 m/s altına kadar sürdüğünü gösterdi.)
  *  7. Isı               : ölçülen torkla sürülen ısıl ağın motor ve inverter sıcaklığı RMSE'sini
  *                         en aza indiren 8 parametre (desen araması).
  */
@@ -168,7 +171,33 @@ export function calibrateRoadLoad(cycles: LeafCycle[]): LeafCalibration['road'] 
   };
 }
 
-export function calibrateRegen(cycles: LeafCycle[], road: LeafCalibration['road']): LeafCalibration['regen'] {
+/**
+ * Kalibrasyon seçenekleri. Varsayılan (boş) = güncel model. Seçenekler yalnız önce/sonra
+ * karşılaştırması ve tek tek düzeltmelerin etkisini ölçmek içindir (scripts/report.ts):
+ * hata analizi turundan önceki model `LEGACY_CALIBRATION_OPTIONS` ile aynı kodla yeniden üretilir.
+ */
+export interface CalibrationOptions {
+  /** false → sönüm hızı veriden seçilmez, eski varsayım (2 m/s) kullanılır. */
+  calibrateRegenFade?: boolean;
+  /** false → şarj sınırına dayanmış frenleme örnekleri pay uydurmasından çıkarılmaz (eski hâl). */
+  excludeChargeLimited?: boolean;
+}
+
+/** Hata analizi turundan önce kullanılan sabit sönüm hızı (m/s) — varsayımdı. */
+export const LEGACY_REGEN_FADE_MPS = 2;
+
+export const LEGACY_CALIBRATION_OPTIONS: Required<CalibrationOptions> = {
+  calibrateRegenFade: false,
+  excludeChargeLimited: false,
+};
+
+export function calibrateRegen(
+  cycles: LeafCycle[],
+  road: LeafCalibration['road'],
+  opts: CalibrationOptions = {},
+): LeafCalibration['regen'] {
+  const useFade = opts.calibrateRegenFade ?? true;
+  const useExclusion = opts.excludeChargeLimited ?? true;
   const eta = LEAF_ASSUMPTIONS.gearEfficiency;
   const m = LEAF_SPECS.testWeightKg;
   const mEff = m + road.rotatingMassKg;
@@ -186,6 +215,7 @@ export function calibrateRegen(cycles: LeafCycle[], road: LeafCalibration['road'
   }
   let sxy = 0;
   let sxx = 0;
+  let excluded = 0;
   for (const c of cycles) {
     for (let i = 1; i < c.t.length - 1; i++) {
       const v = c.speedKph[i] * KMH;
@@ -197,11 +227,79 @@ export function calibrateRegen(cycles: LeafCycle[], road: LeafCalibration['road'
       const x = (-force * eta) / G_OVER_R;
       const yv = -c.torqueNm[i];
       if (yv * w > 0.85 * pCap || yv > 0.85 * tCap) continue;
+      if (useExclusion && isChargeLimitedSample(c, i)) {
+        excluded++;
+        continue;
+      }
       sxy += x * yv;
       sxx += x * x;
     }
   }
-  return { share: Math.min(1, Math.max(0, sxy / sxx)), powerCapKw: pCap / 1000, torqueCapNm: tCap };
+  const share = Math.min(1, Math.max(0, sxy / sxx));
+  const fade = calibrateRegenFade(cycles, road, share, pCap, tCap);
+  if (!useFade) fade.fadeSpeedMps = LEGACY_REGEN_FADE_MPS;
+  return { share, powerCapKw: pCap / 1000, torqueCapNm: tCap, chargeLimitedExcluded: excluded, ...fade };
+}
+
+/**
+ * Bataryanın şarj sınırına dayandığı frenleme örneği: şarj akımı (≥ 5 A) iki komşusuyla 1 A
+ * içinde sabitken motor torku aynı 2 s içinde %10'dan fazla değişiyor. Böyle bir anda rejeneratif
+ * torku sürücünün fren talebi değil BMS'in akım sınırı belirler (UDDS'de SOC %95'in üstünde
+ * görülür); bu örnekler fren payı ve sönüm uydurmasına alınmaz. 1 A eşiği, akım ölçümünün
+ * 0,5 A çözünürlüğünün iki katıdır.
+ */
+export function isChargeLimitedSample(c: LeafCycle, i: number): boolean {
+  if (i < 1 || i >= c.t.length - 1) return false;
+  const I = c.currentA[i];
+  if (I > -5) return false;
+  if (Math.abs(I - c.currentA[i - 1]) > 1 || Math.abs(I - c.currentA[i + 1]) > 1) return false;
+  return Math.abs(c.torqueNm[i + 1] - c.torqueNm[i - 1]) > 0.1 * Math.abs(c.torqueNm[i]);
+}
+
+/** Sönüm hızı adayları (m/s). En küçüğü 0,25 m/s: 1 s örneklemeyle bunun altı ayırt edilemez. */
+export const REGEN_FADE_GRID = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3];
+/** Sönüm hızı uydurmasına giren örneklerin üst hız sınırı (m/s) = 15 km/h. */
+export const REGEN_FADE_FIT_MAX_MPS = 15 * KMH;
+
+/**
+ * Düşük hız rejenerasyon sönüm hızı: 0,05 m/s < v < 15 km/h ve gereken kuvvet negatif olan
+ * örneklerde, simülasyondaki rejenerasyon torku ifadesinin (pay, tavanlar, sönüm) ölçülen torka
+ * en yakın olduğu ızgara değeri. Eşitlikte küçük olan seçilir (deterministik).
+ */
+export function calibrateRegenFade(
+  cycles: LeafCycle[],
+  road: LeafCalibration['road'],
+  share: number,
+  pCapW: number,
+  tCapNm: number,
+): Pick<LeafCalibration['regen'], 'fadeSpeedMps' | 'fadeScan' | 'fadeSamples'> {
+  const eta = LEAF_ASSUMPTIONS.gearEfficiency;
+  const m = LEAF_SPECS.testWeightKg;
+  const mEff = m + road.rotatingMassKg;
+  const samples: Array<{ v: number; want: number; T: number }> = [];
+  for (const c of cycles) {
+    for (let i = 1; i < c.t.length - 1; i++) {
+      const v = c.speedKph[i] * KMH;
+      if (v <= 0.05 || v >= REGEN_FADE_FIT_MAX_MPS) continue;
+      const a = ((c.speedKph[i + 1] - c.speedKph[i - 1]) * KMH) / (c.t[i + 1] - c.t[i - 1]);
+      const force = mEff * a + road.crr * m * G_ACCEL + road.rollSpeedCoeffNPerMps * v + HALF_RHO_CDA * v * v;
+      if (force >= 0 || isChargeLimitedSample(c, i)) continue;
+      const w = v * G_OVER_R;
+      const want = Math.min((share * -force * eta) / G_OVER_R, tCapNm, pCapW / Math.max(w, 1));
+      samples.push({ v, want, T: c.torqueNm[i] });
+    }
+  }
+  const fadeScan = REGEN_FADE_GRID.map((vs) => {
+    let sse = 0;
+    for (const s of samples) {
+      const model = -s.want * Math.min(1, s.v / vs);
+      sse += (s.T - model) ** 2;
+    }
+    return { speedMps: vs, rmseNm: Math.sqrt(sse / Math.max(1, samples.length)) };
+  });
+  let best = fadeScan[0];
+  for (const r of fadeScan) if (r.rmseNm < best.rmseNm) best = r;
+  return { fadeSpeedMps: best.speedMps, fadeScan, fadeSamples: samples.length };
 }
 
 /** Isıl parametrelerin sırası (desen araması vektörü). */
@@ -316,14 +414,14 @@ export function calibrateThermal(
 
 export { THERMAL_KEYS };
 
-/** Bütün adımları sırayla çalıştırır. */
-export function calibrate(cycles: LeafCycle[]): LeafCalibration {
+/** Bütün adımları sırayla çalıştırır. `opts` yalnız önce/sonra karşılaştırması içindir. */
+export function calibrate(cycles: LeafCycle[], opts: CalibrationOptions = {}): LeafCalibration {
   const auxPowerW = calibrateAux(cycles);
   const capacityAh = calibrateCapacity(cycles);
   const battery = calibrateBattery(cycles);
   const motor = calibrateMotorLoss(cycles, auxPowerW);
   const road = calibrateRoadLoad(cycles);
-  const regen = calibrateRegen(cycles, road);
+  const regen = calibrateRegen(cycles, road, opts);
   const partial = { cycleKeys: cycles.map((c) => c.key), auxPowerW, capacityAh, battery, motor, road, regen };
   const thermal = calibrateThermal(cycles, partial);
   return { ...partial, thermal };

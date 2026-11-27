@@ -3,11 +3,11 @@
  * 3 döngü (UDDS, HWY, US06) × 2 mod (Tahmin, Doğrulama).
  */
 import { DATA_ENVELOPE } from '../analysis/confidence';
-import type { ErrorMetrics } from '../physics/metrics';
+import { MAPE_THRESHOLD_FRACTION, mapeShareBelow } from '../physics/metrics';
 import { LEAF_CALIBRATION, LOCO_ROWS } from '../vehicle/garage';
 import { LEAF_SPECS } from '../vehicle/leaf';
 import { loadLeafCycles } from '../validation/data';
-import { MODE_LABELS, runLeafValidation, type CycleValidation, type ValidationMode } from '../validation/leafValidation';
+import { MODE_LABELS, runLeafValidation, type CycleValidation, type SignalError, type ValidationMode } from '../validation/leafValidation';
 import { leafParameterTable, type ParamKind } from '../validation/parameters';
 import { COLORS, lineChart } from './charts';
 import { esc, fmt } from './format';
@@ -21,9 +21,52 @@ function validations(): CycleValidation[] {
   return cache;
 }
 
-function metricCells(m: ErrorMetrics): string {
-  const mapeHot = m.mapePct != null && m.mapePct > 25;
-  return `<td>${fmt(m.mae, 2)}</td><td>${fmt(m.rmse, 2)}</td><td class="${mapeHot ? 'hot' : ''}">${fmt(m.mapePct, 1)}</td><td>${fmt(m.wmapePct, 1)}</td><td>${fmt(m.nrmsePct, 1)}</td>`;
+const THR_PCT = MAPE_THRESHOLD_FRACTION * 100;
+/** Bu değerin üstündeki klasik MAPE sarı gösterilir ve nedeni ipucunda yazılır. */
+const MAPE_HOT_PCT = 25;
+
+/** Sinyalin ölçüm ve simülasyon dizileri (klasik MAPE'nin kaynağını hesaplamak için). */
+function seriesOf(v: CycleValidation, key: SignalError['key']): [number[], number[]] {
+  switch (key) {
+    case 'torque':
+      return [v.measured.torqueNm, v.sim.motorTorqueNm];
+    case 'current':
+      return [v.measured.currentA, v.sim.battCurrentA];
+    case 'voltage':
+      return [v.measured.voltageV, v.sim.battVoltageV];
+    case 'soc':
+      return [v.measured.socPct, v.sim.socPct];
+    case 'motorTemp':
+      return [v.measured.motorTempC, v.sim.motorTempC];
+    case 'inverterTemp':
+      return [v.measured.inverterTempC, v.sim.inverterTempC];
+  }
+}
+
+function metricCells(v: CycleValidation, e: SignalError): string {
+  const m = e.metrics;
+  const mapeHot = m.mapePct != null && m.mapePct > MAPE_HOT_PCT;
+  let tip = '';
+  if (mapeHot) {
+    const [meas, sim] = seriesOf(v, e.key);
+    const s = mapeShareBelow(meas, sim, MAPE_THRESHOLD_FRACTION);
+    tip = ` title="${esc(`Bu klasik MAPE'nin %${fmt(s.sharePct, 0)} kadarı, ölçümün aralığın %${fmt(THR_PCT, 0)}'inden küçük olduğu örneklerden geliyor (örneklerin %${fmt(s.samplePct, 0)} kadarı). Eşikli MAPE bu örnekleri dışarıda bırakır: %${fmt(m.mapeThrPct, 1)}.`)}"`;
+  }
+  return `<td>${fmt(m.mae, 2)}</td><td>${fmt(m.rmse, 2)}</td><td class="${mapeHot ? 'hot' : ''}"${tip}>${fmt(m.mapePct, 1)}</td><td>${fmt(m.mapeThrPct, 1)}</td><td>${fmt(m.wmapePct, 1)}</td><td>${fmt(m.nrmsePct, 1)}</td>`;
+}
+
+/** Hata tablosunun üstündeki açıklama cümlesi: en büyük klasik MAPE'li satırdan hesaplanır. */
+function mapeExplanation(all: CycleValidation[]): string {
+  let worst: { v: CycleValidation; e: SignalError } | null = null;
+  for (const v of all) for (const e of v.errors) if (!worst || (e.metrics.mapePct ?? 0) > (worst.e.metrics.mapePct ?? 0)) worst = { v, e };
+  if (!worst || (worst.e.metrics.mapePct ?? 0) <= MAPE_HOT_PCT) return '';
+  const [meas, sim] = seriesOf(worst.v, worst.e.key);
+  const s = mapeShareBelow(meas, sim, MAPE_THRESHOLD_FRACTION);
+  return (
+    `<b>Klasik MAPE neden bazı satırlarda çok büyük?</b> Ölçüm sıfıra çok yakınken (araç dururken, kalkış ve duruş anında, frenlemede akım sıfırdan geçerken) birkaç Nm ya da A'lık fark yüzde olarak yüzlerce yüzdeye çıkar; ` +
+    `örneğin ${esc(worst.v.cycleType)} ${esc(MODE_LABELS[worst.v.mode])} ${esc(worst.e.label.toLowerCase())} satırındaki %${fmt(worst.e.metrics.mapePct, 1)} değerinin %${fmt(s.sharePct, 0)} kadarı, ölçümün aralığın %${fmt(THR_PCT, 0)}'inden küçük olduğu örneklerden gelir. ` +
+    `Bu örnekleri dışarıda bırakan <b>eşikli MAPE</b>, aynı satırda: %${fmt(worst.e.metrics.mapeThrPct, 1)}. Ayrıntılı analiz: <code>docs/HATA-ANALIZI.md</code> (<code>npm run analiz</code>).`
+  );
 }
 
 const KIND_CLASS: Record<ParamKind, string> = { ÖZELLİK: 'spec', VERİ: 'data', VARSAYIM: 'assume' };
@@ -71,7 +114,7 @@ export function renderTests(container: HTMLElement): void {
       v.errors
         .map(
           (e, i) =>
-            `<tr class="${i === 0 ? 'sep' : ''}"><td>${i === 0 ? `<b>${esc(v.cycleType)}</b>` : ''}</td><td class="l">${i === 0 ? MODE_LABELS[v.mode] : ''}</td><td class="l">${esc(e.label)} (${esc(e.unit)})</td>${metricCells(e.metrics)}</tr>`,
+            `<tr class="${i === 0 ? 'sep' : ''}"><td>${i === 0 ? `<b>${esc(v.cycleType)}</b>` : ''}</td><td class="l">${i === 0 ? MODE_LABELS[v.mode] : ''}</td><td class="l">${esc(e.label)} (${esc(e.unit)})</td>${metricCells(v, e)}</tr>`,
         )
         .join(''),
     )
@@ -142,10 +185,12 @@ export function renderTests(container: HTMLElement): void {
       <div class="panel">
         <h3>Hata tablosu — 3 döngü × 2 mod</h3>
         <p class="small" style="margin-bottom:6px"><b>MAE</b>: ortalama mutlak hata · <b>RMSE</b>: karekök ortalama kare hata (ikisi de sinyalin biriminde) ·
-        <b>MAPE</b>: klasik yüzde hata — ölçüm sıfıra yakınken şişer (akım ve tork duruşlarda sıfıra yaklaşır; %25 üstü sarı) ·
+        <b>MAPE (klasik)</b>: bütün örneklerde yüzde hata; ölçüm sıfıra yakınken şişer (%${fmt(MAPE_HOT_PCT, 0)} üstü sarı; üzerine gelince nedeni yazar) ·
+        <b>Eşikli MAPE</b>: yalnız ölçümün, ölçüm aralığının %${fmt(THR_PCT, 0)}'inden büyük olduğu örneklerde yüzde hata ·
         <b>wMAPE</b> = Σ|hata| / Σ|ölçüm| ve <b>nRMSE</b> = RMSE / (ölçümün en büyük − en küçük değeri): sıfıra yakın değerlerde şişmeyen ölçüler.
-        Sıcaklıklarda nRMSE büyük görünebilir çünkü ölçüm aralığı dar (inverter 2–5 °C, sensör çözünürlüğü 1 °C); orada MAE'ye bakın.</p>
-        <div class="table-wrap"><table class="data" id="tv-errors"><thead><tr><th>Döngü</th><th class="l">Mod</th><th class="l">Sinyal</th><th>MAE</th><th>RMSE</th><th>MAPE % (klasik)</th><th>wMAPE %</th><th>nRMSE % (aralık)</th></tr></thead><tbody>${errorRows}</tbody></table></div>
+        Sıcaklıklarda nRMSE büyük görünebilir çünkü ölçüm aralığı dar ve sensör tam derece verir; orada MAE'ye bakın.</p>
+        <p class="small" id="tv-mape-why" style="margin-bottom:6px">${mapeExplanation(all)}</p>
+        <div class="table-wrap"><table class="data" id="tv-errors"><thead><tr><th>Döngü</th><th class="l">Mod</th><th class="l">Sinyal</th><th>MAE</th><th>RMSE</th><th>MAPE % (klasik)</th><th>Eşikli MAPE % (ölçüm &gt; aralığın %${fmt(THR_PCT, 0)}'i)</th><th>wMAPE %</th><th>nRMSE % (aralık)</th></tr></thead><tbody>${errorRows}</tbody></table></div>
       </div>
 
       <div class="two-col">
