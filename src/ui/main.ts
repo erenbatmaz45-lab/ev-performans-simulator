@@ -9,7 +9,8 @@ import { CATALOG, selectionKey, type Selection } from '../vehicle/catalog';
 import { simulateSelection, STOCK_VEHICLE } from '../vehicle/garage';
 import { renderCompare } from './compareView';
 import { byId, esc, fmt } from './format';
-import { labelTexts, playbackDuration, sampleAt, toSceneLive, type LiveSample } from './live';
+import { accelSource, driveSource, labelTexts, toSceneLive, type LiveSample, type PlaybackSource } from './live';
+import { renderDrive, setDrivePlayHandler } from './driveView';
 import { renderMods, setEffects } from './modPanel';
 import { partInfoHtml } from './partInfo';
 import { renderChain, renderConfidence, renderKpis, renderResultsTable, renderWarnings } from './resultsPanel';
@@ -18,7 +19,7 @@ import { renderSimCharts } from './simCharts';
 import { activeResult, activeSelection, notify, state, stockResult, subscribe, type SustainMode } from './state';
 import { renderTests } from './testsView';
 
-type TabId = 'sim' | 'compare' | 'tests';
+type TabId = 'sim' | 'drive' | 'compare' | 'tests';
 let tab: TabId = 'sim';
 let testsRendered = false;
 
@@ -29,7 +30,8 @@ let playing = true;
 let speedMul = 1;
 let scrubbing = false;
 let uiTimer = 0;
-let liveSample: LiveSample = sampleAt(current, 0);
+let source: PlaybackSource = accelSource(current);
+let liveSample: LiveSample = source.sample(0);
 
 const isPart = (p: string): p is PartId => (PART_ORDER as string[]).includes(p);
 
@@ -88,24 +90,34 @@ function renderPartInfo(): void {
 
 function renderHud(): void {
   const s = liveSample;
-  const lim = s.phase === 'Tam gaz hızlanma' ? `<div class="lim">Sınırlayan: ${LIMITER_LABELS[s.limiter]}</div>` : '';
+  const lim = s.limiter !== 'none' ? `<div class="lim">Sınırlayan: ${LIMITER_LABELS[s.limiter]}</div>` : '';
   byId('hud').innerHTML = `
-    <div class="muted tiny">${s.phase}</div>
+    <div class="muted tiny">${s.context ? `${esc(s.context)} · ` : ''}${esc(s.phase)}</div>
     <div class="big">${fmt(s.speedKph)} <small>km/h</small></div>
     <div>Tekerlek <b>${fmt(s.wheelPowerKw)} kW</b> · Batarya ${fmt(s.battCurrentA)} A</div>
     ${lim}`;
 }
 
+const clock = (sec: number): string => (sec < 120 ? `${fmt(sec, 1)} s` : `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`);
+
 function updatePlaybar(): void {
-  const dur = playbackDuration(current);
-  if (!scrubbing) byId<HTMLInputElement>('p-time').value = String(Math.round((playT / dur) * 1000));
-  byId('p-label').textContent = `t = ${fmt(playT, 1)} / ${fmt(dur, 1)} s · ilk tekrar: tam gaz 0→100, frenleme, bekleme`;
+  const dur = source.duration;
+  if (!scrubbing) byId<HTMLInputElement>('p-time').value = String(Math.round((playT / Math.max(dur, 1e-6)) * 1000));
+  byId('p-label').textContent = `${source.title} · t = ${clock(playT)} / ${clock(dur)}`;
   byId('p-play').textContent = playing ? '⏸' : '▶';
+  byId('p-source').hidden = source.kind !== 'drive';
+}
+
+function setSpeed(mul: number): void {
+  speedMul = mul;
+  byId('p-speed')
+    .querySelectorAll<HTMLButtonElement>('.seg-btn')
+    .forEach((x) => x.classList.toggle('active', Number(x.dataset.s) === mul));
 }
 
 function refreshLive(): void {
-  liveSample = sampleAt(current, playT);
-  scene.setLive(toSceneLive(current, liveSample));
+  liveSample = source.sample(playT);
+  scene.setLive(toSceneLive(current.vehicle, liveSample, source.norms));
   scene.setLabels(labelTexts(current, liveSample));
   renderHud();
   renderPartInfo();
@@ -113,13 +125,13 @@ function refreshLive(): void {
 }
 
 scene.onFrame = (dt: number): void => {
-  const dur = playbackDuration(current);
+  const dur = source.duration;
   if (playing && !scrubbing) {
     playT += dt * speedMul;
     if (playT > dur) playT = 0;
   }
-  liveSample = sampleAt(current, playT);
-  scene.setLive(toSceneLive(current, liveSample));
+  liveSample = source.sample(playT);
+  scene.setLive(toSceneLive(current.vehicle, liveSample, source.norms));
   uiTimer += dt;
   if (uiTimer > 0.12) {
     uiTimer = 0;
@@ -174,19 +186,26 @@ function render(): void {
   renderConfidence(byId('conf-panel'), sel);
   renderSimCharts(current, stock, pkgName, state.sustainMode);
   scene.setVehicle(current.vehicle, STOCK_VEHICLE);
+  // Paket ya da koşul değişince eski sürüş oynatması geçersizdir: hızlanma testine dön.
+  if (changed || source.kind === 'accel') {
+    if (changed && source.kind === 'drive') setSpeed(1);
+    source = accelSource(current);
+  }
   if (changed) playT = 0;
   renderChips();
   refreshLive();
   if (changed) scheduleEffects(sel);
   if (tab === 'compare') renderCompare(byId('view-compare'));
+  if (tab === 'drive') renderDrive(byId('view-drive'));
 }
 
 function showTab(next: TabId): void {
   tab = next;
   document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === next));
-  for (const id of ['sim', 'compare', 'tests'] as const) byId(`view-${id}`).classList.toggle('active', id === next);
+  for (const id of ['sim', 'drive', 'compare', 'tests'] as const) byId(`view-${id}`).classList.toggle('active', id === next);
   scene.setActive(next === 'sim');
   if (next === 'compare') renderCompare(byId('view-compare'));
+  if (next === 'drive') renderDrive(byId('view-drive'));
   if (next === 'tests' && !testsRendered) {
     renderTests(byId('view-tests'));
     testsRendered = true;
@@ -248,7 +267,7 @@ slider.addEventListener('pointerdown', () => {
   scrubbing = true;
 });
 slider.addEventListener('input', () => {
-  playT = (Number(slider.value) / 1000) * playbackDuration(current);
+  playT = (Number(slider.value) / 1000) * source.duration;
   refreshLive();
 });
 const endScrub = (): void => {
@@ -258,14 +277,24 @@ slider.addEventListener('pointerup', endScrub);
 slider.addEventListener('change', endScrub);
 byId('p-speed')
   .querySelectorAll<HTMLButtonElement>('.seg-btn')
-  .forEach((b) =>
-    b.addEventListener('click', () => {
-      speedMul = Number(b.dataset.s ?? '1');
-      byId('p-speed')
-        .querySelectorAll('.seg-btn')
-        .forEach((x) => x.classList.toggle('active', x === b));
-    }),
-  );
+  .forEach((b) => b.addEventListener('click', () => setSpeed(Number(b.dataset.s ?? '1'))));
+byId('p-source').addEventListener('click', () => {
+  source = accelSource(current);
+  playT = 0;
+  setSpeed(1);
+  refreshLive();
+});
+
+// --- Kendi sürüşümü 3D'de oynat
+setDrivePlayHandler((d, title) => {
+  source = driveSource(d, title);
+  playT = 0;
+  playing = true;
+  setSpeed(d.durationS > 300 ? 60 : 10);
+  showTab('sim');
+  refreshLive();
+  window.setTimeout(() => byId('viewer').scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+});
 
 subscribe(render);
 render();

@@ -12,6 +12,7 @@ import { RANGE_CRITICAL_DROP, RANGE_WARN_DROP } from '../src/analysis/warnings';
 import { ACCEL_DT } from '../src/physics/acceleration';
 import { FRONT_BRAKE_SHARE } from '../src/physics/brakes';
 import { AIR_DENSITY, COPPER_TEMP_COEFF, G_ACCEL } from '../src/physics/constants';
+import { DRIVE_LIMITS, TRANSITION_ACCEL, TRANSITION_DECEL, TRANSITION_LABELS, type Transition } from '../src/physics/drive';
 import { DEFAULT_REPS } from '../src/physics/endurance';
 import { PF_TIMES_EFF } from '../src/physics/inverter';
 import { DEFAULT_LAPS, SAMPLE_TRACK, trackLengthM } from '../src/physics/lap';
@@ -628,6 +629,39 @@ code(
 p('Araç özellikleri (kütle, dişli, teker, Cd·A, hücre sayısı) kalibre edilmez. Kalibrasyon rastgelelik içermez; aynı veriyle her çalıştırmada aynı sonucu verir.');
 
 // ===========================================================================
+p('### 2.19 Kendi sürüşüm (kullanıcı sürüş profili) — `src/physics/drive.ts`');
+code(
+  'Profil: sıralı bölümler (hedef hız, o hızda süre, geçiş biçimi). Hız 0 = dur.',
+  'Her bölüm: önce hedef hıza GEÇİŞ, sonra o hızda bölüm süresi kadar SABİT HIZ.',
+  '',
+  'Adım: Δt = 0,1 s',
+  '  Geçişte istenen ivme:   a = min( a_biçim , (v_hedef − v)/Δt )        (hızlanırken)',
+  '                          a = max( −d_biçim, (v_hedef − v)/Δt )        (yavaşlarken)',
+  '  Sabit hızda:            a = (v_hedef − v)/Δt, aynı sınırlarla kırpılır',
+  '  İstenen kuvvet:         F = m_etkin·a + F_yol(v)       (tam gazda F = güç zincirinin verebildiği en büyük kuvvet)',
+  '  F ≥ 0: güç zinciri (2.9; ısıl sınırlar ve çekiş dahil) ne verebiliyorsa o',
+  '  F < 0: önce rejenerasyon, kalanı sürtünme freni; toplam fren ≤ lastik/fren sınırı (2.8)',
+  '  v ← v + (F_gerçek − F_yol)/m_etkin·Δt ;  batarya, SOC ve sıcaklıklar ilerletilir (2.1, 2.4)',
+  '',
+  'Hedefe ulaşıldı:          |v_hedef − v| ≤ 0,3 m/s (≈ 1 km/h)',
+  'Hedefe ulaşılamıyor:      geçişte 5 s boyunca hız artmazsa (güç, ısı, hız sınırı) — araç en yüksek hızında kalır',
+  'Hız tutulamadı:           sabit hız kısmında v < v_hedef − 2 km/h olan süre',
+  'Batarya bitti:            SOC ≤ 1 − kullanılabilir oran → tahrik kesilir, araç yavaşlar',
+  'Kalan enerji:             ∫ OCV(s)·C ds  (s: SOC tabanından sürüş sonundaki SOC değerine)',
+  'Kalan menzil:             kalan enerji / sürüşün ortalama tüketimi',
+  'Bu hızda tam şarj menzili: kullanılabilir enerji / sabit hız kısmının tüketimi',
+);
+table(
+  ['Geçiş biçimi', 'Hızlanma sınırı', 'Yavaşlama sınırı', 'Dayanak'],
+  (Object.keys(TRANSITION_LABELS) as Transition[]).map((t) => [
+    TRANSITION_LABELS[t],
+    Number.isFinite(TRANSITION_ACCEL[t]) ? `${num(TRANSITION_ACCEL[t], 1)} m/s² (≈ ${num(TRANSITION_ACCEL[t] / G_ACCEL, 2)} g)` : 'aracın verebildiği en yüksek ivme',
+    `${num(TRANSITION_DECEL[t], 1)} m/s² (≈ ${num(TRANSITION_DECEL[t] / G_ACCEL, 2)} g)`,
+    'VARSAYIM: sürüş tarzı değeri',
+  ]),
+);
+p(`Sınırlar: en çok ${DRIVE_LIMITS.maxSegments} bölüm, hız 0–${DRIVE_LIMITS.maxSpeedKph} km/h, bölüm başına en çok ${DRIVE_LIMITS.maxSegmentS / 60} dk, toplam en çok ${DRIVE_LIMITS.maxTotalS / 3600} saat. Yokuş, rüzgâr, klima/ısıtma ve trafik modellenmez.`);
+
 p('## 3. Hangi veri hangi formülü besliyor');
 table(
   ['Hesap', 'Ölçümden (VERİ)', 'Yayımlanmış (ÖZELLİK)', 'Varsayım'],
@@ -640,6 +674,7 @@ table(
     ['Batarya sıcaklığı', 'Batarya direnci (ısı kaynağı)', '—', 'Isı kapasitesi, ısı atımı, ısıl eşikler'],
     ['Fren mesafesi ve fade', '—', 'Kütle', 'Lastik tutuşu, disk ısı kapasitesi, fade eşikleri'],
     ['Pist turu', 'Yukarıdakilerin hepsi', 'Dingil mesafesi, iz genişliği', 'Sentetik pist, ideal sürücü, yanal tutuş'],
+    ['Kendi sürüşüm', 'Yukarıdakilerin hepsi', 'Kütle, Cd·A, dişli', 'Geçiş biçimlerinin ivmeleri, yokuş/rüzgâr/klima yok'],
     ['Modifiye kademeleri', '—', '—', 'Bütün kademe değerleri (veri sayfası sınıfı, literatür, varsayım)'],
   ],
 );

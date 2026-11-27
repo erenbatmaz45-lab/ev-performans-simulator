@@ -1359,3 +1359,134 @@ details.conf p {
 .sev.bilgi {
   color: var(--info);
 }
+
+/* ---------------------------------------------------------------- kendi sürüşüm */
+.drive-grid {
+  display: grid;
+  grid-template-columns: 380px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 1050px) {
+  .drive-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.drive-editor {
+  position: sticky;
+  top: 64px;
+  max-height: calc(100vh - 76px);
+  overflow: auto;
+}
+
+.drive-editor h2 {
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.seg-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+
+.seg-table th {
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  padding: 3px 4px;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.seg-table td {
+  padding: 3px 4px;
+  border-top: 1px solid var(--border);
+}
+
+.seg-table td.idx {
+  color: var(--muted);
+  width: 20px;
+}
+
+.seg-table td.ops {
+  white-space: nowrap;
+  text-align: right;
+}
+
+.seg-table input.num,
+.seg-table select {
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border-2);
+  border-radius: 6px;
+  padding: 4px 6px;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.seg-table input.num {
+  max-width: 82px;
+}
+
+.seg-table input.num:focus,
+.seg-table select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.mini:disabled,
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06121c;
+  font-weight: 650;
+  padding: 6px 16px;
+}
+
+.btn.primary:hover {
+  filter: brightness(1.08);
+}
+
+.bad-text {
+  color: var(--bad);
+}
+
+.warn-text {
+  color: var(--warn);
+}
+
+details.legend-tr {
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+details.legend-tr summary {
+  color: var(--muted);
+}
+
+details.legend-tr p {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.empty-state {
+  padding: 28px;
+}
+
+.empty-state h2 {
+  margin-bottom: 8px;
+}
+
+#p-source[hidden] {
+  display: none;
+}

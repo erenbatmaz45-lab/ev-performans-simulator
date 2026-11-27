@@ -991,6 +991,38 @@ nRMSE = RMSE / ( maks(ölçüm) − min(ölçüm) ) · 100           ölçüm ar
 
 Araç özellikleri (kütle, dişli, teker, Cd·A, hücre sayısı) kalibre edilmez. Kalibrasyon rastgelelik içermez; aynı veriyle her çalıştırmada aynı sonucu verir.
 
+### 2.19 Kendi sürüşüm (kullanıcı sürüş profili) — `src/physics/drive.ts`
+
+```
+Profil: sıralı bölümler (hedef hız, o hızda süre, geçiş biçimi). Hız 0 = dur.
+Her bölüm: önce hedef hıza GEÇİŞ, sonra o hızda bölüm süresi kadar SABİT HIZ.
+
+Adım: Δt = 0,1 s
+  Geçişte istenen ivme:   a = min( a_biçim , (v_hedef − v)/Δt )        (hızlanırken)
+                          a = max( −d_biçim, (v_hedef − v)/Δt )        (yavaşlarken)
+  Sabit hızda:            a = (v_hedef − v)/Δt, aynı sınırlarla kırpılır
+  İstenen kuvvet:         F = m_etkin·a + F_yol(v)       (tam gazda F = güç zincirinin verebildiği en büyük kuvvet)
+  F ≥ 0: güç zinciri (2.9; ısıl sınırlar ve çekiş dahil) ne verebiliyorsa o
+  F < 0: önce rejenerasyon, kalanı sürtünme freni; toplam fren ≤ lastik/fren sınırı (2.8)
+  v ← v + (F_gerçek − F_yol)/m_etkin·Δt ;  batarya, SOC ve sıcaklıklar ilerletilir (2.1, 2.4)
+
+Hedefe ulaşıldı:          |v_hedef − v| ≤ 0,3 m/s (≈ 1 km/h)
+Hedefe ulaşılamıyor:      geçişte 5 s boyunca hız artmazsa (güç, ısı, hız sınırı) — araç en yüksek hızında kalır
+Hız tutulamadı:           sabit hız kısmında v < v_hedef − 2 km/h olan süre
+Batarya bitti:            SOC ≤ 1 − kullanılabilir oran → tahrik kesilir, araç yavaşlar
+Kalan enerji:             ∫ OCV(s)·C ds  (s: SOC tabanından sürüş sonundaki SOC değerine)
+Kalan menzil:             kalan enerji / sürüşün ortalama tüketimi
+Bu hızda tam şarj menzili: kullanılabilir enerji / sabit hız kısmının tüketimi
+```
+
+| Geçiş biçimi | Hızlanma sınırı | Yavaşlama sınırı | Dayanak |
+|---|---|---|---|
+| Yumuşak | 1,0 m/s² (≈ 0,10 g) | 1,0 m/s² (≈ 0,10 g) | VARSAYIM: sürüş tarzı değeri |
+| Normal | 1,5 m/s² (≈ 0,15 g) | 1,5 m/s² (≈ 0,15 g) | VARSAYIM: sürüş tarzı değeri |
+| Tam gaz | aracın verebildiği en yüksek ivme | 6,0 m/s² (≈ 0,61 g) | VARSAYIM: sürüş tarzı değeri |
+
+Sınırlar: en çok 20 bölüm, hız 0–300 km/h, bölüm başına en çok 240 dk, toplam en çok 6 saat. Yokuş, rüzgâr, klima/ısıtma ve trafik modellenmez.
+
 ## 3. Hangi veri hangi formülü besliyor
 
 | Hesap | Ölçümden (VERİ) | Yayımlanmış (ÖZELLİK) | Varsayım |
@@ -1003,6 +1035,7 @@ Araç özellikleri (kütle, dişli, teker, Cd·A, hücre sayısı) kalibre edilm
 | Batarya sıcaklığı | Batarya direnci (ısı kaynağı) | — | Isı kapasitesi, ısı atımı, ısıl eşikler |
 | Fren mesafesi ve fade | — | Kütle | Lastik tutuşu, disk ısı kapasitesi, fade eşikleri |
 | Pist turu | Yukarıdakilerin hepsi | Dingil mesafesi, iz genişliği | Sentetik pist, ideal sürücü, yanal tutuş |
+| Kendi sürüşüm | Yukarıdakilerin hepsi | Kütle, Cd·A, dişli | Geçiş biçimlerinin ivmeleri, yokuş/rüzgâr/klima yok |
 | Modifiye kademeleri | — | — | Bütün kademe değerleri (veri sayfası sınıfı, literatür, varsayım) |
 
 ## 4. Neyin doğrulandığı, neyin doğrulanmadığı

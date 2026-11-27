@@ -1,10 +1,12 @@
 /**
- * Canlı oynatma: tekrarlı hızlanma testinin İLK tekrarının (0→100 km/h, frenleme, bekleme)
- * kayıtlı izinden anlık değerleri okur. Yeni hesap yapılmaz; değerler `FullResult` içindeki
- * simülasyon izinin örnekleridir.
+ * Canlı oynatma kaynakları. 3D sahne iki kaynaktan birini oynatır:
+ *  - Hızlanma testi: tekrarlı hızlanma testinin İLK tekrarı (0→100 km/h, frenleme, bekleme).
+ *  - Kendi sürüşüm: kullanıcının tanımladığı sürüş profilinin simülasyonu.
+ * Yeni hesap yapılmaz; değerler simülasyon izlerinin örnekleridir (örnekler arası doğrusal ara değer).
  */
+import type { DriveResult } from '../physics/drive';
 import type { FullResult } from '../physics/simulate';
-import type { Limiter } from '../physics/types';
+import type { Limiter, VehicleConfig } from '../physics/types';
 import { fmt } from './format';
 import { limiterPart, type PartId, type SceneLive } from './scene3d';
 
@@ -52,79 +54,141 @@ export interface LiveSample {
   brakeC: number;
   socPct: number;
   limiter: Limiter;
-  phase: 'Tam gaz hızlanma' | 'Frenleme (rejenerasyon)' | 'Bekleme';
+  /** Ne yapılıyor (ör. "Tam gaz hızlanma", "Sabit hız"). */
+  phase: string;
+  /** Kendi sürüşümde bölüm bilgisi (ör. "Bölüm 2/3 · hedef 120 km/h"). */
+  context?: string;
+  accelMps2?: number;
 }
 
-export function playbackDuration(r: FullResult): number {
-  return r.endurance.firstRepEndS;
-}
-
-export function sampleAt(r: FullResult, t: number): LiveSample {
-  const tr = r.endurance.trace;
-  const dt = tr.t.length > 1 ? tr.t[1] - tr.t[0] : 0.1;
-  const i = Math.min(tr.t.length - 1, Math.max(0, Math.round(t / dt)));
-  const torque = tr.motorTorqueNm[i];
-  const speed = tr.speedKph[i];
-  const phase: LiveSample['phase'] =
-    torque > 1 ? 'Tam gaz hızlanma' : speed > 0.3 ? 'Frenleme (rejenerasyon)' : 'Bekleme';
-  return {
-    t: tr.t[i],
-    speedKph: speed,
-    wheelPowerKw: tr.wheelPowerKw[i],
-    battCurrentA: tr.battCurrentA[i],
-    battVoltageV: tr.battVoltageV[i],
-    battPowerKw: tr.battPowerKw[i],
-    motorTorqueNm: torque,
-    motorRpm: tr.motorRpm[i],
-    lossMotorKw: tr.lossMotorKw[i],
-    lossInverterKw: tr.lossInverterKw[i],
-    windingC: tr.windingC[i],
-    junctionC: tr.junctionC[i],
-    batteryC: tr.batteryC[i],
-    coolantC: tr.coolantC[i],
-    brakeC: tr.brakeC[i],
-    socPct: tr.socPct[i],
-    limiter: tr.limiter[i],
-    phase,
-  };
-}
-
-interface Norms {
+export interface Norms {
   peakPowerKw: number;
   maxMotorLossKw: number;
   maxInverterLossKw: number;
   peakCurrentA: number;
 }
 
-const normCache = new WeakMap<FullResult, Norms>();
+export interface PlaybackSource {
+  kind: 'accel' | 'drive';
+  title: string;
+  duration: number;
+  sample: (t: number) => LiveSample;
+  norms: Norms;
+}
 
-function norms(r: FullResult): Norms {
-  let n = normCache.get(r);
-  if (!n) {
-    const tr = r.endurance.trace;
-    const end = Math.min(tr.t.length, Math.round(r.endurance.firstRepEndS / 0.1) + 1);
-    let p = 1;
-    let lm = 0.1;
-    let li = 0.1;
-    let ic = 1;
-    for (let i = 0; i < end; i++) {
-      p = Math.max(p, Math.abs(tr.battPowerKw[i]));
-      lm = Math.max(lm, tr.lossMotorKw[i]);
-      li = Math.max(li, tr.lossInverterKw[i]);
-      ic = Math.max(ic, Math.abs(tr.battCurrentA[i]));
-    }
-    n = { peakPowerKw: p, maxMotorLossKw: lm, maxInverterLossKw: li, peakCurrentA: ic };
-    normCache.set(r, n);
+/** Sayısal iz dizilerinden t anındaki değeri doğrusal ara değerle okur. */
+function lerpAt(ts: number[], ys: number[], t: number): number {
+  const n = ts.length;
+  if (n === 0) return 0;
+  if (t <= ts[0]) return ys[0];
+  if (t >= ts[n - 1]) return ys[n - 1];
+  const dt = ts[1] - ts[0];
+  const i = Math.min(n - 2, Math.floor((t - ts[0]) / dt));
+  const f = (t - ts[i]) / (ts[i + 1] - ts[i]);
+  return ys[i] + (ys[i + 1] - ys[i]) * f;
+}
+
+function nearestIndex(ts: number[], t: number): number {
+  if (ts.length < 2) return 0;
+  const dt = ts[1] - ts[0];
+  return Math.min(ts.length - 1, Math.max(0, Math.round((t - ts[0]) / dt)));
+}
+
+function makeNorms(power: number[], lossM: number[], lossI: number[], current: number[], end = power.length): Norms {
+  let p = 1;
+  let lm = 0.1;
+  let li = 0.1;
+  let ic = 1;
+  for (let i = 0; i < end; i++) {
+    p = Math.max(p, Math.abs(power[i]));
+    lm = Math.max(lm, lossM[i]);
+    li = Math.max(li, lossI[i]);
+    ic = Math.max(ic, Math.abs(current[i]));
   }
-  return n;
+  return { peakPowerKw: p, maxMotorLossKw: lm, maxInverterLossKw: li, peakCurrentA: ic };
+}
+
+/** Hızlanma testinin ilk tekrarı. */
+export function accelSource(r: FullResult): PlaybackSource {
+  const tr = r.endurance.trace;
+  const duration = r.endurance.firstRepEndS;
+  const end = Math.min(tr.t.length, nearestIndex(tr.t, duration) + 1);
+  return {
+    kind: 'accel',
+    title: 'Hızlanma testi (ilk tekrar: tam gaz 0→100, frenleme, bekleme)',
+    duration,
+    norms: makeNorms(tr.battPowerKw, tr.lossMotorKw, tr.lossInverterKw, tr.battCurrentA, end),
+    sample(t: number): LiveSample {
+      const i = nearestIndex(tr.t, t);
+      const L = (ys: number[]): number => lerpAt(tr.t, ys, t);
+      const torque = tr.motorTorqueNm[i];
+      const speed = L(tr.speedKph);
+      return {
+        t,
+        speedKph: speed,
+        wheelPowerKw: L(tr.wheelPowerKw),
+        battCurrentA: L(tr.battCurrentA),
+        battVoltageV: L(tr.battVoltageV),
+        battPowerKw: L(tr.battPowerKw),
+        motorTorqueNm: L(tr.motorTorqueNm),
+        motorRpm: L(tr.motorRpm),
+        lossMotorKw: L(tr.lossMotorKw),
+        lossInverterKw: L(tr.lossInverterKw),
+        windingC: L(tr.windingC),
+        junctionC: L(tr.junctionC),
+        batteryC: L(tr.batteryC),
+        coolantC: L(tr.coolantC),
+        brakeC: L(tr.brakeC),
+        socPct: L(tr.socPct),
+        limiter: tr.limiter[i],
+        phase: torque > 1 ? 'Tam gaz hızlanma' : speed > 0.3 ? 'Frenleme (rejenerasyon)' : 'Bekleme',
+      };
+    },
+  };
+}
+
+/** Kullanıcının sürüş profili. */
+export function driveSource(d: DriveResult, title: string): PlaybackSource {
+  const tr = d.trace;
+  const nSeg = d.segments.length;
+  return {
+    kind: 'drive',
+    title,
+    duration: tr.t[tr.t.length - 1] ?? 0,
+    norms: makeNorms(tr.battPowerKw, tr.lossMotorKw, tr.lossInverterKw, tr.battCurrentA),
+    sample(t: number): LiveSample {
+      const i = nearestIndex(tr.t, t);
+      const L = (ys: number[]): number => lerpAt(tr.t, ys, t);
+      return {
+        t,
+        speedKph: L(tr.speedKph),
+        wheelPowerKw: L(tr.wheelPowerKw),
+        battCurrentA: L(tr.battCurrentA),
+        battVoltageV: L(tr.battVoltageV),
+        battPowerKw: L(tr.battPowerKw),
+        motorTorqueNm: L(tr.motorTorqueNm),
+        motorRpm: L(tr.motorRpm),
+        lossMotorKw: L(tr.lossMotorKw),
+        lossInverterKw: L(tr.lossInverterKw),
+        windingC: L(tr.windingC),
+        junctionC: L(tr.junctionC),
+        batteryC: L(tr.batteryC),
+        coolantC: L(tr.coolantC),
+        brakeC: L(tr.brakeC),
+        socPct: L(tr.socPct),
+        limiter: tr.limiter[i],
+        phase: tr.phase[i],
+        context: `Bölüm ${tr.segment[i]}/${nSeg} · hedef ${fmt(tr.targetKph[i])} km/h`,
+        accelMps2: L(tr.accelMps2),
+      };
+    },
+  };
 }
 
 const clamp1 = (x: number): number => Math.max(-1, Math.min(1, x));
 
 /** Anlık örneği sahnenin beklediği normalize değerlere çevirir. */
-export function toSceneLive(r: FullResult, s: LiveSample): SceneLive {
-  const n = norms(r);
-  const v = r.vehicle;
+export function toSceneLive(v: VehicleConfig, s: LiveSample, n: Norms): SceneLive {
   const iFrac = s.battCurrentA / n.peakCurrentA;
   return {
     speedMps: s.speedKph / 3.6,
@@ -137,6 +201,6 @@ export function toSceneLive(r: FullResult, s: LiveSample): SceneLive {
     inverterTemp: (s.junctionC - 40) / (v.inverter.junctionMaxC - 40),
     batteryTemp: (s.batteryC - 25) / (v.battery.tempDerateStartC - 25),
     brakeTemp: (s.brakeC - 60) / (v.brakes.fadeStartC - 60),
-    limiting: s.phase === 'Tam gaz hızlanma' ? limiterPart(s.limiter) : null,
+    limiting: s.limiter !== 'none' ? limiterPart(s.limiter) : null,
   };
 }

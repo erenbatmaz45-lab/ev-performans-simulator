@@ -23,7 +23,7 @@ const sect = (t: string): string => `<div class="sect">${t}</div>`;
 
 export function partInfoHtml(part: PartId, r: FullResult, stock: FullResult, s: LiveSample): string {
   const v = r.vehicle;
-  const limiting = s.phase === 'Tam gaz hızlanma' && limiterPart(s.limiter) === part;
+  const limiting = s.limiter !== 'none' && limiterPart(s.limiter) === part;
   const speed = s.speedKph / 3.6;
   switch (part) {
     case 'battery': {
@@ -224,7 +224,7 @@ export function partInfoHtml(part: PartId, r: FullResult, stock: FullResult, s: 
         .map((p, i) => kv(p.label, i === 0 ? `${fmt(p.kg)} kg` : `${fmtSigned(p.kg)} kg`))
         .join('');
       const idx = Math.min(r.accel.trace.t.length - 1, Math.round(s.t / 0.05));
-      const accel = s.phase === 'Tam gaz hızlanma' ? r.accel.trace.accelMps2[idx] : 0;
+      const accel = s.accelMps2 ?? (s.phase === 'Tam gaz hızlanma' ? r.accel.trace.accelMps2[idx] : 0);
       return (
         head(part, c.label, limiting) +
         sect('Parça değerleri') +

@@ -27,7 +27,7 @@ Tarayıcıda `http://localhost:5173` adresini açın.
 | `npx tsc --noEmit` | Tip denetimi (TypeScript strict) |
 | `npm run calibrate` | Leaf modelini veriden yeniden kalibre eder, `src/validation/leaf-calibration.json` dosyasını yazar |
 | `npm run report` | Bu README'deki tabloları üretir |
-| `npm run verify` | Gerçek veriyle bağımsız denetim: veri bütünlüğü, ayrı kodla yeniden hesap, enerji korunumu, yeniden üretilebilirlik, 80 paket + uç koşul taraması (39 denetim) |
+| `npm run verify` | Gerçek veriyle bağımsız denetim: veri bütünlüğü, ayrı kodla yeniden hesap, enerji korunumu, yeniden üretilebilirlik, 80 paket + uç koşul taraması, kendi sürüşüm denetimleri (42 denetim) |
 | `npm run belge` | [docs/FORMULLER-VE-VERILER.md](docs/FORMULLER-VE-VERILER.md) belgesini koddan üretir: bütün veriler, formüller ve kaynakları |
 | `npm run build` | Tip denetimi + üretim derlemesi (`dist/`) |
 
@@ -41,6 +41,7 @@ Tarayıcıda `http://localhost:5173` adresini açın.
   - **Grafikler:** hız-zaman, güç/tork eğrisi (arka plan rengi o hızda sınırlayan parça), sıcaklık-zaman (güç düşürme eşik çizgileriyle), tekrar/tur süreleri. Her grafiğin üstünde tek cümlelik "ne söylüyor" satırı.
   - **Bütün sonuçlar** tablosu ve güven notu.
 - **Her seçimin etkisi:** Seçili her kademe için "bu seçim olmasaydı fark ne olurdu" listelenir. Bir kademe hiçbir sonucu değiştirmiyorsa fiziksel nedeni yazılır (ör. "tekere giden gücü şu an yazılım güç sınırı belirliyor").
+- **Kendi Sürüşüm:** kendi sürüş profilinizi bölüm bölüm girersiniz: hedef hız, o hızda geçecek süre ve o hıza geçiş biçimi (yumuşak / normal / tam gaz). Stok araç ve seçili paket aynı sürüşte saniye saniye simüle edilir: mesafe, tüketim, şarj, kalan menzil, batarya akımı ve gerilimi, sıcaklıklar, güç düşürme, hızın tutulup tutulamadığı, bölüm bölüm sonuçlar ve 10 grafik. Sürüş 3D araçta da oynatılabilir.
 - **Kalıcı performans:** arka arkaya 20 kez 0-100 km/h ve 12 turluk pist simülasyonu; ısınma yüzünden performansın nasıl düştüğü.
 - **Paket Karşılaştırma:** iki paket (A ve B) stokla birlikte yan yana: tablo, grafikler, uyarılar.
 - **Araba Testleri:** Leaf ölçümü ile simülasyonun üst üste grafikleri ve hata tabloları (3 döngü × 2 mod).
@@ -66,6 +67,7 @@ src/
     range.ts        menzil
     endurance.ts    tekrarlı hızlanma testi
     lap.ts          pist turu simülasyonu
+    drive.ts        kullanıcının sürüş profili (bölüm bölüm hız, süre, geçiş) — ileri yönlü simülasyon
     metrics.ts      hata ölçüleri (MAE, RMSE, MAPE, wMAPE, nRMSE)
     simulate.ts     TEK giriş noktası: VehicleConfig → FullResult
   vehicle/
@@ -74,6 +76,7 @@ src/
     garage.ts       kalibre edilmiş stok araç + önbellekli paket simülasyonu
   analysis/
     warnings.ts     uyarılar
+    driveWarnings.ts  kendi sürüşüm uyarıları
     effects.ts      her seçimin etkisi; etkisizse fiziksel neden
     confidence.ts   sonuç gruplarının güven düzeyi
   validation/
@@ -168,6 +171,8 @@ P_batarya = T·ω + P_bakır + P_demir + P_inv + P_yardımcı
 **Hızlanma.** `m_etkin·dv/dt = F_tahrik − F_yol`, 10 ms sabit adım. **Maksimum hız:** tahrik kuvvetinin yol yüküne eşitlendiği hız (ya da hız sınırlayıcı / devir sınırı).
 
 **Menzil.** `Karma tüketim = 0,55·C_UDDS + 0,45·C_HWY`; `menzil = kullanılabilir enerji / tüketim`. Arayüzdeki "EPA etiketi benzeri" menzil bunun 0,7 katıdır (EPA'nın varsayılan düzeltme çarpanı). Ayrıca sabit 120 km/h menzili verilir.
+
+**Kendi sürüşüm.** Her bölümde araç önce hedef hıza geçer (yumuşak ≈ 0,10 g, normal ≈ 0,15 g, tam gaz = aracın verebildiği en yüksek ivme ve ≈ 0,6 g sert fren), sonra o hızda bölüm süresi kadar gider. Her 0,1 s'de istenen kuvvet `F = m_etkin·a + F_yol` güç zincirinden (ısıl sınırlar ve çekiş dahil) ya da rejenerasyon + sürtünme freninden karşılanır; araç hızı tutamazsa gerçek hız düşer ve raporlanır. Ayrıntı: [docs/FORMULLER-VE-VERILER.md](docs/FORMULLER-VE-VERILER.md) bölüm 2.19.
 
 **Kalıcı performans.** Tekrarlı hızlanma: tam gaz 0→100 km/h, 0,5 g frenleme (rejeneratif + sürtünme), 5 s bekleme; 20 tekrar. Pist: 2,26 km sentetik pistte yarı-statik nokta-kütle tur simülasyonu (viraj hız sınırı, geriye doğru frenleme geçişi, ileriye doğru hızlanma), 12 tur. Isıl durum ve SOC tekrarlar/turlar arasında taşınır.
 

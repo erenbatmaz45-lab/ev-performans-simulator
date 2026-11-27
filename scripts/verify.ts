@@ -12,11 +12,15 @@
  *  E. Sağlamlık taraması: bütün hazır paketler, her kademe tek başına, 40 karışık paket ve
  *                        uç koşullar simüle edilir; anlamsız sayı (NaN, sonsuz, negatif süre)
  *                        aranır.
+ *  F. Kendi sürüşüm    : kullanıcı profili simülasyonu sabit hız tüketimiyle, enerji dengesiyle
+ *                        ve hazır profillerle denetlenir.
  *
  * Herhangi bir denetim başarısızsa süreç 1 koduyla çıkar.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { DRIVE_PRESETS, simulateDrive } from '../src/physics/drive';
+import { RANGE_CYCLE_SOC, steadyConsumptionWhPerKm } from '../src/physics/range';
 import { simulateVehicle, type FullResult } from '../src/physics/simulate';
 import type { Conditions } from '../src/physics/types';
 import { calibrate } from '../src/validation/calibrate';
@@ -459,6 +463,48 @@ function problems(r: FullResult): string[] {
   check('E. Sağlamlık taraması', 'Araç hafifledikçe 0-100 süresi kısalıyor', w[1] < w[0] && w[2] < w[1] && w[3] < w[2], w.map((x) => f(x)).join(' → ') + ' s');
   const a = [0, 1, 2].map((i) => run({ ...stockSelection(), aero: i }, DEFAULT).range.steady120RangeKm ?? 0);
   check('E. Sağlamlık taraması', 'Hava direnci azaldıkça 120 km/h menzili artıyor', a[1] > a[0] && a[2] > a[1], a.map((x) => f(x, 0)).join(' → ') + ' km');
+}
+
+// ---------------------------------------------------------------------------
+// F. Kendi sürüşüm (kullanıcı sürüş profili)
+// ---------------------------------------------------------------------------
+{
+  const cond80: Conditions = { ambientC: 25, startSoc: RANGE_CYCLE_SOC };
+  const rows: string[] = [];
+  let worst = 0;
+  for (const kph of [50, 90, 120]) {
+    const d = simulateDrive(STOCK_VEHICLE, cond80, [{ speedKph: kph, durationS: 600, transition: 'normal' }]);
+    const seg = d.segments[0];
+    const holdWhPerKm = seg.rangeAtHoldKm ? (d.segments[0].distanceKm > 0 ? (rangeUsable() * 1000) / seg.rangeAtHoldKm : NaN) : NaN;
+    const steady = steadyConsumptionWhPerKm(STOCK_VEHICLE, cond80, kph) ?? NaN;
+    const diff = Math.abs(holdWhPerKm - steady) / steady;
+    worst = Math.max(worst, diff);
+    rows.push(`${kph} km/h: profil ${f(holdWhPerKm, 1)} / sabit hız hesabı ${f(steady, 1)} Wh/km`);
+  }
+  check('F. Kendi sürüşüm', 'Sabit hız bölümünün tüketimi, menzil hesabındaki sabit hız tüketimiyle %4 içinde', worst < 0.04, `${rows.join(' · ')} (en büyük fark %${f(worst * 100, 1)})`);
+
+  const fails: string[] = [];
+  let balance = 0;
+  for (const sel of [stockSelection(), presetSelection('power-full'), presetSelection('track')]) {
+    const veh = applySelection(STOCK_VEHICLE, sel);
+    for (const p of DRIVE_PRESETS) {
+      const d = simulateDrive(veh, DEFAULT, p.segments);
+      balance = Math.max(balance, Math.abs(d.energyKWh - (d.dischargeKWh - d.regenKWh)));
+      const tr = d.trace;
+      const finite = [tr.speedKph, tr.battCurrentA, tr.battVoltageV, tr.socPct, tr.windingC, tr.batteryC, tr.brakeC].every((a) => a.every((x) => Number.isFinite(x)));
+      if (!finite || !(d.socEndPct <= d.socStartPct + 1e-9) || tr.speedKph.some((x) => x < 0) || d.segments.length !== p.segments.length) {
+        fails.push(`${p.name}`);
+      }
+    }
+  }
+  check('F. Kendi sürüşüm', '5 hazır profil × 3 paket: sayılar sonlu, hız negatif değil, şarj artmıyor, enerji dengesi tutuyor', fails.length === 0 && balance < 1e-9, fails.length === 0 ? `15 sürüş temiz; enerji dengesi farkı ${balance.toExponential(1)} kWh` : fails.join(', '));
+
+  const over = simulateDrive(STOCK_VEHICLE, DEFAULT, [{ speedKph: 200, durationS: 60, transition: 'tamgaz' }]);
+  check('F. Kendi sürüşüm', 'Aracın çıkamayacağı hedef hız (200 km/h) raporlanıyor ve araç en yüksek hızında kalıyor', over.segments[0].unreachable && Math.abs(over.maxKph - 157) < 1.5, `ulaşılan ${f(over.maxKph, 1)} km/h, hedefin altında ${f(over.shortfallS, 0)} s`);
+}
+
+function rangeUsable(): number {
+  return simulateVehicle(STOCK_VEHICLE, DEFAULT, cycles).range.usableKWh;
 }
 
 // ---------------------------------------------------------------------------

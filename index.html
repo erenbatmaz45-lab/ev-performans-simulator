@@ -17,6 +17,7 @@
       </div>
       <nav class="tabs" role="tablist">
         <button class="tab active" data-tab="sim" role="tab">Simülasyon</button>
+        <button class="tab" data-tab="drive" role="tab">Kendi Sürüşüm</button>
         <button class="tab" data-tab="compare" role="tab">Paket Karşılaştırma</button>
         <button class="tab" data-tab="tests" role="tab">Araba Testleri</button>
       </nav>
@@ -70,7 +71,10 @@
                   <button class="seg-btn" data-s="0.5">0,5×</button>
                   <button class="seg-btn active" data-s="1">1×</button>
                   <button class="seg-btn" data-s="2">2×</button>
+                  <button class="seg-btn" data-s="10">10×</button>
+                  <button class="seg-btn" data-s="60">60×</button>
                 </div>
+                <button class="btn" id="p-source" hidden>Hızlanma testine dön</button>
               </div>
               <div class="part-chips" id="part-chips"></div>
             </section>
@@ -116,6 +120,7 @@
         </div>
       </section>
 
+      <section id="view-drive" class="view"></section>
       <section id="view-compare" class="view"></section>
       <section id="view-tests" class="view"></section>
     </main>
