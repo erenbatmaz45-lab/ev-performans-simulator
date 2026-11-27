@@ -1,6 +1,6 @@
 /**
  * Uygulama girişi: sekmeler, durum değişince yeniden çizim, 3D canlı oynatma ve
- * arka planda etki analizi.
+ * arka planda etki analizi. Bütün bölümler aynı FullResult nesnesini gösterir.
  */
 import { computeEffects } from '../analysis/effects';
 import { LIMITER_LABELS } from '../physics/powertrain';
@@ -8,12 +8,12 @@ import type { FullResult } from '../physics/simulate';
 import { CATALOG, selectionKey, type Selection } from '../vehicle/catalog';
 import { simulateSelection, STOCK_VEHICLE } from '../vehicle/garage';
 import { renderCompare } from './compareView';
-import { byId, fmt } from './format';
-import { playbackDuration, sampleAt, toSceneLive, type LiveSample } from './live';
+import { byId, esc, fmt } from './format';
+import { labelTexts, playbackDuration, sampleAt, toSceneLive, type LiveSample } from './live';
 import { renderMods, setEffects } from './modPanel';
 import { partInfoHtml } from './partInfo';
-import { renderBottleneck, renderResults } from './resultsPanel';
-import { limiterPart, PART_LABELS, PART_ORDER, Scene3D, type PartId } from './scene3d';
+import { renderChain, renderConfidence, renderKpis, renderResultsTable, renderWarnings } from './resultsPanel';
+import { limiterPart, PART_LABELS, PART_ORDER, Scene3D, type BodyMode, type PartId } from './scene3d';
 import { renderSimCharts } from './simCharts';
 import { activeResult, activeSelection, notify, state, stockResult, subscribe, type SustainMode } from './state';
 import { renderTests } from './testsView';
@@ -25,10 +25,15 @@ let testsRendered = false;
 const scene = new Scene3D(byId<HTMLCanvasElement>('scene'));
 let current: FullResult = activeResult();
 let playT = 0;
-let hudTimer = 0;
+let playing = true;
+let speedMul = 1;
+let scrubbing = false;
+let uiTimer = 0;
 let liveSample: LiveSample = sampleAt(current, 0);
 
-function selectPart(part: PartId): void {
+const isPart = (p: string): p is PartId => (PART_ORDER as string[]).includes(p);
+
+function selectPart(part: PartId | null): void {
   state.selectedPart = part;
   scene.setSelected(part);
   renderChips();
@@ -37,52 +42,91 @@ function selectPart(part: PartId): void {
 
 scene.onSelect = selectPart;
 
+/** Panellerdeki "3D'de göster" bağlantıları. */
+function showPart(part: string): void {
+  if (!isPart(part)) return;
+  selectPart(part);
+  byId('viewer').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
 function renderChips(): void {
   const limiting = limiterPart(current.bottleneck.limiter);
-  byId('part-chips').innerHTML = PART_ORDER.map(
-    (p) =>
-      `<button class="part-chip ${state.selectedPart === p ? 'active' : ''} ${limiting === p ? 'limiting' : ''}" data-part="${p}">${PART_LABELS[p]}${limiting === p ? ' · darboğaz' : ''}</button>`,
-  ).join('');
-  byId('part-chips')
-    .querySelectorAll<HTMLButtonElement>('.part-chip')
-    .forEach((b) => b.addEventListener('click', () => selectPart(b.dataset.part as PartId)));
+  const el = byId('part-chips');
+  el.innerHTML =
+    '<span class="muted tiny">Parça seç:</span>' +
+    PART_ORDER.map(
+      (p) =>
+        `<button class="part-chip ${state.selectedPart === p ? 'active' : ''} ${limiting === p ? 'limiting' : ''}" data-part="${p}">${PART_LABELS[p]}${limiting === p ? ' · tepe güçte darboğaz' : ''}</button>`,
+    ).join('');
+  el.querySelectorAll<HTMLButtonElement>('.part-chip').forEach((b) =>
+    b.addEventListener('click', () => {
+      const p = b.dataset.part ?? '';
+      selectPart(state.selectedPart === p ? null : isPart(p) ? p : null);
+    }),
+  );
 }
 
 function renderPartInfo(): void {
   const el = byId('part-info');
-  const part = state.selectedPart as PartId | null;
-  if (!part) {
-    el.innerHTML = '<div class="small">Bir parçaya tıklayın: değerleri ve canlı simülasyon verisi burada görünür.</div>';
+  const part = state.selectedPart;
+  if (!part || !isPart(part)) {
+    el.innerHTML = `<h4>Parça seçin</h4>
+      <p class="muted">Araçta bir parçaya, etiketine ya da alttaki düğmelere tıklayın. Değerleri, canlı simülasyon verisi ve sonuçları burada görünür.</p>
+      <div class="part-list">${PART_ORDER.map((p) => `<button class="mini" data-part="${p}">${PART_LABELS[p]}</button>`).join('')}</div>`;
+    el.querySelectorAll<HTMLButtonElement>('[data-part]').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part ?? '')));
     return;
   }
   const cat = CATALOG.filter((c) => c.part === part)
     .map((c) => `${c.name}: ${c.tiers[activeSelection()[c.id]].short}`)
     .join(' · ');
-  el.innerHTML = partInfoHtml(part, current, stockResult(), liveSample) + (cat ? `<div class="small" style="margin-top:6px">Seçili kademe — ${cat}</div>` : '');
+  el.innerHTML =
+    partInfoHtml(part, current, stockResult(), liveSample) +
+    (cat ? `<div class="muted tiny" style="margin-top:6px">Seçili kademe — ${esc(cat)}</div>` : '') +
+    '<button class="mini close" id="pi-close">Seçimi kaldır</button>';
+  byId('pi-close').addEventListener('click', () => selectPart(null));
 }
 
 function renderHud(): void {
   const s = liveSample;
   const lim = s.phase === 'Tam gaz hızlanma' ? `<div class="lim">Sınırlayan: ${LIMITER_LABELS[s.limiter]}</div>` : '';
   byId('hud').innerHTML = `
-    <div class="small">Canlı oynatma · ${s.phase} · t = ${fmt(s.t, 1)} s</div>
-    <div class="big">${fmt(s.speedKph)} km/h</div>
-    <div>Tekerlek gücü: <b>${fmt(s.wheelPowerKw)} kW</b> · Batarya: ${fmt(s.battCurrentA)} A</div>
-    ${lim}
-    <div class="small">Sarı/turuncu: elektrik · yeşil: mekanik · mavi: rejenerasyon · kırmızı: ısı</div>`;
+    <div class="muted tiny">${s.phase}</div>
+    <div class="big">${fmt(s.speedKph)} <small>km/h</small></div>
+    <div>Tekerlek <b>${fmt(s.wheelPowerKw)} kW</b> · Batarya ${fmt(s.battCurrentA)} A</div>
+    ${lim}`;
+}
+
+function updatePlaybar(): void {
+  const dur = playbackDuration(current);
+  if (!scrubbing) byId<HTMLInputElement>('p-time').value = String(Math.round((playT / dur) * 1000));
+  byId('p-label').textContent = `t = ${fmt(playT, 1)} / ${fmt(dur, 1)} s · ilk tekrar: tam gaz 0→100, frenleme, bekleme`;
+  byId('p-play').textContent = playing ? '⏸' : '▶';
+}
+
+function refreshLive(): void {
+  liveSample = sampleAt(current, playT);
+  scene.setLive(toSceneLive(current, liveSample));
+  scene.setLabels(labelTexts(current, liveSample));
+  renderHud();
+  renderPartInfo();
+  updatePlaybar();
 }
 
 scene.onFrame = (dt: number): void => {
   const dur = playbackDuration(current);
-  playT += dt;
-  if (playT > dur) playT = 0;
+  if (playing && !scrubbing) {
+    playT += dt * speedMul;
+    if (playT > dur) playT = 0;
+  }
   liveSample = sampleAt(current, playT);
   scene.setLive(toSceneLive(current, liveSample));
-  hudTimer += dt;
-  if (hudTimer > 0.1) {
-    hudTimer = 0;
+  uiTimer += dt;
+  if (uiTimer > 0.12) {
+    uiTimer = 0;
+    scene.setLabels(labelTexts(current, liveSample));
     renderHud();
     renderPartInfo();
+    updatePlaybar();
   }
 };
 
@@ -123,15 +167,16 @@ function render(): void {
   lastKey = key;
 
   renderMods(byId('mods-panel'));
-  renderResults(byId('results-panel'), current, stock, sel, pkgName, (part) => selectPart(part as PartId));
-  renderBottleneck(byId('bottleneck-panel'), current, stock);
+  renderKpis(byId('kpi-panel'), current, stock, sel, pkgName);
+  renderChain(byId('chain-panel'), current, stock, showPart);
+  renderWarnings(byId('warn-panel'), current, stock, showPart);
+  renderResultsTable(byId('table-panel'), current, stock, pkgName);
+  renderConfidence(byId('conf-panel'), sel);
   renderSimCharts(current, stock, pkgName, state.sustainMode);
   scene.setVehicle(current.vehicle, STOCK_VEHICLE);
   if (changed) playT = 0;
-  liveSample = sampleAt(current, playT);
   renderChips();
-  renderPartInfo();
-  renderHud();
+  refreshLive();
   if (changed) scheduleEffects(sel);
   if (tab === 'compare') renderCompare(byId('view-compare'));
 }
@@ -151,6 +196,7 @@ function showTab(next: TabId): void {
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab as TabId)));
 
+// --- Kalıcı performans: tekrarlı hızlanma / pist
 byId('sustain-toggle')
   .querySelectorAll<HTMLButtonElement>('.seg-btn')
   .forEach((b) =>
@@ -163,9 +209,67 @@ byId('sustain-toggle')
     }),
   );
 
+// --- 3D araç çubuğu
+byId('v-body')
+  .querySelectorAll<HTMLButtonElement>('.seg-btn')
+  .forEach((b) =>
+    b.addEventListener('click', () => {
+      scene.setBodyMode(b.dataset.mode as BodyMode);
+      byId('v-body')
+        .querySelectorAll('.seg-btn')
+        .forEach((x) => x.classList.toggle('active', x === b));
+    }),
+  );
+
+function toggle(id: string, apply: (on: boolean) => void): void {
+  const b = byId<HTMLButtonElement>(id);
+  b.addEventListener('click', () => {
+    const on = !b.classList.contains('on');
+    b.classList.toggle('on', on);
+    apply(on);
+  });
+}
+
+toggle('v-labels', (on) => scene.setLabelsVisible(on));
+toggle('v-focus', (on) => scene.setFocusMode(on));
+toggle('v-explode', (on) => scene.setExploded(on));
+byId('v-reset').addEventListener('click', () => {
+  scene.resetView();
+  selectPart(null);
+});
+
+// --- Oynatma çubuğu
+byId('p-play').addEventListener('click', () => {
+  playing = !playing;
+  updatePlaybar();
+});
+const slider = byId<HTMLInputElement>('p-time');
+slider.addEventListener('pointerdown', () => {
+  scrubbing = true;
+});
+slider.addEventListener('input', () => {
+  playT = (Number(slider.value) / 1000) * playbackDuration(current);
+  refreshLive();
+});
+const endScrub = (): void => {
+  scrubbing = false;
+};
+slider.addEventListener('pointerup', endScrub);
+slider.addEventListener('change', endScrub);
+byId('p-speed')
+  .querySelectorAll<HTMLButtonElement>('.seg-btn')
+  .forEach((b) =>
+    b.addEventListener('click', () => {
+      speedMul = Number(b.dataset.s ?? '1');
+      byId('p-speed')
+        .querySelectorAll('.seg-btn')
+        .forEach((x) => x.classList.toggle('active', x === b));
+    }),
+  );
+
 subscribe(render);
 render();
-scene.setSelected(state.selectedPart as PartId | null);
+selectPart(isPart(state.selectedPart ?? '') ? (state.selectedPart as PartId) : null);
 
 // Tarayıcı konsolundan inceleme ve otomatik denemeler için (yalnız okuma amaçlı).
 declare global {

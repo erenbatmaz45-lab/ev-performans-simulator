@@ -1,4 +1,7 @@
-/** Sol panel: paket seçimi, hazır paketler, koşullar ve 11 kategorinin kademeleri. */
+/**
+ * Sol panel: paket seçimi, hazır paketler, koşullar ve 11 kategorinin kademeleri.
+ * Kaynak metinleri ve etkinin ayrıntısı açılır kutularda durur; ekranda yalnız özet görünür.
+ */
 import type { ModEffect } from '../analysis/effects';
 import { CATALOG, PRESETS, presetSelection, stockSelection, type CategoryId } from '../vehicle/catalog';
 import { esc, fmt } from './format';
@@ -15,42 +18,43 @@ export function setEffects(list: ModEffect[] | null): void {
   }
 }
 
+const chip = (label: string, text: string, good: boolean | null): string =>
+  `<span class="chip ${good == null ? '' : good ? 'good' : 'bad'}">${esc(label)} ${esc(text)}</span>`;
+
 function effectHtml(cat: CategoryId): string {
   const sel = activeSelection();
   if (!sel[cat]) return '';
-  if (!effects) return '<div class="effect small">Bu seçimin etkisi hesaplanıyor…</div>';
+  if (!effects) return '<div class="effect muted">Bu seçimin etkisi hesaplanıyor…</div>';
   const e = effects.get(cat);
   if (!e) return '';
   if (e.noEffect) {
-    return `<div class="effect none"><b>Bu seçim şu an sonuçları değiştirmiyor.</b><div class="note">${esc(e.note ?? '')}</div></div>`;
+    return `<div class="effect none"><b>Etkisiz:</b> ${esc(e.note ?? '')}</div>`;
   }
-  const chips = e.lines
-    .slice(0, 8)
-    .map((l) => `<span class="chip ${l.good == null ? '' : l.good ? 'good' : 'bad'}">${esc(l.label)} ${esc(l.text)}</span>`)
-    .join('');
-  const more = e.lines.length > 8 ? `<span class="chip">+${e.lines.length - 8} ölçü</span>` : '';
-  return `<div class="effect"><div class="small" style="margin-bottom:3px">Bu seçim olmasaydı farkı:</div><div class="chips">${chips}${more}</div>${e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</div>`;
+  const first = e.lines.slice(0, 4).map((l) => chip(l.label, l.text, l.good)).join('');
+  const rest = e.lines.slice(4);
+  const more = rest.length
+    ? `<details class="more"><summary>+${rest.length} ölçü daha</summary><div class="chips">${rest.map((l) => chip(l.label, l.text, l.good)).join('')}</div></details>`
+    : '';
+  return `<div class="effect"><div class="muted tiny">Bu seçim olmasaydı fark:</div><div class="chips">${first}</div>${more}${e.note ? `<div class="note">${esc(e.note)}</div>` : ''}</div>`;
 }
 
 export function renderMods(container: HTMLElement): void {
   const sel = activeSelection();
+  const changed = CATALOG.filter((c) => sel[c.id] > 0).length;
   const pkgBtn = (id: PackageId): string =>
     `<button class="seg-btn ${state.active === id ? 'active' : ''} ${id === 'B' ? 'pkg-b' : ''}" data-pkg="${id}">Paket ${id}</button>`;
   const cats = CATALOG.map((cat) => {
     const idx = sel[cat.id];
     const tier = cat.tiers[idx];
     const buttons = cat.tiers
-      .map(
-        (t, i) =>
-          `<button class="seg-btn ${i === idx ? 'active' : ''}" data-cat="${cat.id}" data-tier="${i}" title="${esc(t.name)}">${esc(t.short)}</button>`,
-      )
+      .map((t, i) => `<button class="seg-btn ${i === idx ? 'active' : ''}" data-cat="${cat.id}" data-tier="${i}" title="${esc(t.name)}">${esc(t.short)}</button>`)
       .join('');
-    return `<div class="cat" data-cat-row="${cat.id}">
+    return `<div class="cat ${idx > 0 ? 'modded' : ''}" data-cat-row="${cat.id}">
       <div class="cat-head"><span class="cat-name">${esc(cat.name)}</span><span class="cat-tier">${esc(tier.name)}</span></div>
       <div class="seg">${buttons}</div>
       <div class="cat-desc">${esc(tier.description)}</div>
-      <div class="cat-src">Kaynak: ${esc(tier.source)}</div>
       <div class="effect-slot" data-cat="${cat.id}">${effectHtml(cat.id)}</div>
+      <details class="src"><summary>Değerlerin kaynağı</summary><p>${esc(tier.source)}</p></details>
     </div>`;
   }).join('');
 
@@ -58,19 +62,19 @@ export function renderMods(container: HTMLElement): void {
     <div class="pkg-bar">
       <div class="seg">${pkgBtn('A')}${pkgBtn('B')}</div>
       <div class="row">
-        <button class="btn" id="copy-pkg" title="Etkin paketi diğerine kopyala">${state.active === 'A' ? 'A → B kopyala' : 'B → A kopyala'}</button>
+        <button class="btn" id="copy-pkg" title="Etkin paketi diğerine kopyala">${state.active === 'A' ? 'A → B' : 'B → A'}</button>
         <button class="btn" id="reset-pkg">Stoka sıfırla</button>
       </div>
     </div>
-    <h2>Hazır paketler</h2>
+    <div class="side-label">Hazır paketler</div>
     <div class="presets">${PRESETS.map((p) => `<button class="btn" data-preset="${p.id}">${esc(p.name)}</button>`).join('')}</div>
     <div class="conditions">
-      <label>Ortam sıcaklığı: <b id="amb-val">${fmt(state.conditions.ambientC)} °C</b>
+      <label>Ortam sıcaklığı <b id="amb-val">${fmt(state.conditions.ambientC)} °C</b>
         <input type="range" id="amb" min="-10" max="45" step="5" value="${state.conditions.ambientC}" /></label>
-      <label>Başlangıç SOC: <b id="soc-val">%${fmt(state.conditions.startSoc * 100)}</b>
+      <label>Başlangıç şarjı <b id="soc-val">%${fmt(state.conditions.startSoc * 100)}</b>
         <input type="range" id="soc" min="20" max="100" step="5" value="${state.conditions.startSoc * 100}" /></label>
     </div>
-    <h2>Modifiyeler <span class="small">(Paket ${state.active})</span></h2>
+    <div class="side-label">Modifiyeler — Paket ${state.active} <span class="muted">(${changed} kategori değişti)</span></div>
     ${cats}
   `;
 

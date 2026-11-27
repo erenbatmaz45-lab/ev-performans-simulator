@@ -12,7 +12,7 @@
         <span class="brand-mark">⚡</span>
         <div>
           <h1>EV Performans Modifiye Simülatörü</h1>
-          <p>Taban araç: 2019 Nissan Leaf e+ · model Argonne dinamometre verisiyle doğrulandı</p>
+          <p>Taban araç: 2019 Nissan Leaf e+ · stok model Argonne dinamometre verisiyle doğrulandı</p>
         </div>
       </div>
       <nav class="tabs" role="tablist">
@@ -27,45 +27,92 @@
         <div class="sim-grid">
           <aside class="panel mods" id="mods-panel"></aside>
 
-          <div class="center">
-            <div class="panel scene-panel">
-              <div class="scene-wrap">
+          <div class="main-col">
+            <section class="panel" id="kpi-panel"></section>
+
+            <div class="row-2">
+              <section class="panel" id="chain-panel"></section>
+              <section class="panel" id="warn-panel"></section>
+            </div>
+
+            <section class="panel viewer" id="viewer">
+              <div class="viewer-bar">
+                <h3>3D araç</h3>
+                <div class="seg" id="v-body" title="Gövde görünümü">
+                  <button class="seg-btn active" data-mode="xray">Röntgen</button>
+                  <button class="seg-btn" data-mode="solid">Katı</button>
+                  <button class="seg-btn" data-mode="hidden">Gövdesiz</button>
+                </div>
+                <button class="tgl on" id="v-labels">Etiketler</button>
+                <button class="tgl on" id="v-focus">Seçileni öne çıkar</button>
+                <button class="tgl" id="v-explode">Patlatılmış görünüm</button>
+                <button class="btn" id="v-reset">Görünümü sıfırla</button>
+              </div>
+              <div class="viewer-body">
                 <div class="scene-canvas">
                   <canvas id="scene"></canvas>
                   <div class="hud" id="hud"></div>
+                  <div class="legend3d">
+                    <span><i style="background: #ffc247"></i>Elektrik</span>
+                    <span><i style="background: #4fe08f"></i>Mekanik güç</span>
+                    <span><i style="background: #58a6ff"></i>Rejenerasyon</span>
+                    <span><i style="background: #ff5a5a"></i>Kayıp ısısı</span>
+                    <span class="sep">Parça kızarır: sıcaklık güç düşürme eşiğine yaklaşıyor · kırmızı nabız: o an gücü sınırlayan parça · sürükle: döndür · sağ tık + sürükle: kaydır · Ctrl + tekerlek: yakınlaştır</span>
+                  </div>
                 </div>
-                <div class="part-info" id="part-info"></div>
+                <aside class="part-info" id="part-info"></aside>
+              </div>
+              <div class="playbar">
+                <button class="btn play" id="p-play" title="Oynat / duraklat">⏸</button>
+                <input type="range" id="p-time" min="0" max="1000" value="0" aria-label="Oynatma zamanı" />
+                <span id="p-label" class="muted"></span>
+                <div class="seg" id="p-speed" title="Oynatma hızı">
+                  <button class="seg-btn" data-s="0.5">0,5×</button>
+                  <button class="seg-btn active" data-s="1">1×</button>
+                  <button class="seg-btn" data-s="2">2×</button>
+                </div>
               </div>
               <div class="part-chips" id="part-chips"></div>
-            </div>
-            <div class="panel" id="bottleneck-panel"></div>
+            </section>
+
             <div class="chart-grid">
-              <div class="panel chart-card">
+              <section class="panel chart-card">
                 <h3>Hız – zaman (tam gaz)</h3>
+                <p class="take" id="speed-take"></p>
                 <div class="chart-box"><canvas id="chart-speed"></canvas></div>
-              </div>
-              <div class="panel chart-card">
+              </section>
+              <section class="panel chart-card">
                 <h3>Tekerlek gücü ve torku (hıza göre)</h3>
+                <p class="take" id="power-take"></p>
                 <div class="chart-box"><canvas id="chart-power"></canvas></div>
-              </div>
-              <div class="panel chart-card wide">
+                <div class="band-legend" id="power-legend"></div>
+              </section>
+              <section class="panel chart-card wide">
                 <div class="chart-head">
-                  <h3 id="sustain-title">Kalıcı performans</h3>
+                  <h3>Kalıcı performans: ısınınca ne oluyor?</h3>
                   <div class="seg" id="sustain-toggle">
                     <button class="seg-btn active" data-mode="accel">Tekrarlı hızlanma</button>
                     <button class="seg-btn" data-mode="lap">Pist turu</button>
                   </div>
                 </div>
                 <div class="chart-pair">
-                  <div class="chart-box"><canvas id="chart-temp"></canvas></div>
-                  <div class="chart-box"><canvas id="chart-sustain"></canvas></div>
+                  <div>
+                    <h4 id="temp-title"></h4>
+                    <p class="take" id="temp-take"></p>
+                    <div class="chart-box"><canvas id="chart-temp"></canvas></div>
+                  </div>
+                  <div>
+                    <h4 id="sustain-title"></h4>
+                    <p class="take" id="sustain-take"></p>
+                    <div class="chart-box"><canvas id="chart-sustain"></canvas></div>
+                  </div>
                 </div>
-                <p class="chart-note" id="sustain-note"></p>
-              </div>
+              </section>
             </div>
-          </div>
 
-          <aside class="panel results" id="results-panel"></aside>
+            <section class="panel" id="table-panel"></section>
+            <section class="panel" id="conf-panel"></section>
+          </div>
         </div>
       </section>
 

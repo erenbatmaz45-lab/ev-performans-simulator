@@ -5,7 +5,34 @@
  */
 import type { FullResult } from '../physics/simulate';
 import type { Limiter } from '../physics/types';
-import { limiterPart, type SceneLive } from './scene3d';
+import { fmt } from './format';
+import { limiterPart, type PartId, type SceneLive } from './scene3d';
+
+const DIFF_SHORT: Record<string, string> = {
+  open: 'açık',
+  lsd: 'LSD',
+  locked: 'kilitli',
+  torque_vectoring: 'tork vektörleme',
+};
+
+/** 3D etiketlerinde gösterilen anlık değerler (yalnız biçimlendirme; yeni hesap yok). */
+export function labelTexts(r: FullResult, s: LiveSample): Partial<Record<PartId, string>> {
+  const v = r.vehicle;
+  const mechKw = (s.motorTorqueNm * s.motorRpm * 2 * Math.PI) / 60 / 1000;
+  const span = (t: string): string => `<span>${t}</span>`;
+  return {
+    battery: span(`${fmt(s.battPowerKw)} kW · ${fmt(s.battCurrentA)} A · ${fmt(s.batteryC, 1)} °C`),
+    inverter: span(`kayıp ${fmt(s.lossInverterKw, 1)} kW · T<sub>j</sub> ${fmt(s.junctionC)} °C`),
+    motor: span(`${fmt(mechKw)} kW · ${fmt(s.motorTorqueNm)} Nm · ${fmt(s.windingC)} °C`),
+    gearbox: span(`${fmt(v.gear.ratio, 2)}:1 · ${fmt(s.motorRpm)} rpm`),
+    differential: span(DIFF_SHORT[v.diff.type] ?? v.diff.type),
+    wheels: span(`${fmt(s.wheelPowerKw)} kW · ${fmt(s.speedKph)} km/h`),
+    brakes: span(`disk ${fmt(s.brakeC)} °C`),
+    cooling: span(`su ${fmt(s.coolantC, 1)} °C`),
+    body: span(`C<sub>d</sub> ${fmt(v.aero.cd, 3)}`),
+    chassis: span(`${fmt(r.massKg)} kg`),
+  };
+}
 
 export interface LiveSample {
   t: number;

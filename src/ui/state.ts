@@ -22,7 +22,7 @@ export const state: AppState = {
   packages: { A: stockSelection(), B: stockSelection() },
   active: 'A',
   conditions: { ...DEFAULT_CONDITIONS },
-  selectedPart: 'battery',
+  selectedPart: null,
   sustainMode: 'accel',
 };
 

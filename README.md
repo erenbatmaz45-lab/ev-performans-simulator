@@ -33,7 +33,13 @@ Tarayıcıda `http://localhost:5173` adresini açın.
 
 ## Uygulama ne gösterir
 
-- **Simülasyon:** 11 kategoride modifiye seçimi (batarya, motor, inverter, yazılım, soğutma, aerodinamik, ağırlık azaltma, lastik ve teker, dişli oranı, diferansiyel, frenler). Her seçimden sonra stokla karşılaştırma: 0-100, maksimum hız, tekere giden güç ve tork, menzil, batarya akımı ve zorlanması, sıcaklıklar. Darboğaz zinciri, uyarılar, tıklanabilir 3D araç (parça değerleri + canlı simülasyon verisi + enerji akışı animasyonu) ve grafikler (hız-zaman, güç/tork eğrisi, sıcaklık-zaman, kalıcı performans).
+- **Simülasyon:** solda 11 kategoride modifiye seçimi (batarya, motor, inverter, yazılım, soğutma, aerodinamik, ağırlık azaltma, lastik ve teker, dişli oranı, diferansiyel, frenler); sağda yukarıdan aşağıya:
+  - **Özet şeridi:** 0-100, maksimum hız, tekere giden güç, menzil, tepe batarya akımı, 20. hızlanma; her birinde stoka göre fark ve güven düzeyi.
+  - **Güç zinciri:** batarya → inverter → yazılım → motor → tekerlek; her kutu o parçanın izin verdiği tekerlek gücünü gösterir, darboğaz kırmızı, sıradaki sarı. Altında hıza göre sınırlayan parça şeridi.
+  - **Uyarılar:** önem sırasıyla, açılır ayrıntı ve "3D'de göster" bağlantısı.
+  - **3D araç:** genel bir hatchback gövdesi (röntgen / katı / gövdesiz), parçaların üstünde canlı değer etiketleri, seçilen parçanın öne çıkması (büyür, kamera döner, diğerleri solar), patlatılmış görünüm, batarya → inverter → motor → tekerlek enerji akışı ve radyatöre ısı akışı, o an gücü sınırlayan parçada kırmızı nabız, oynat/duraklat/ileri-geri sarma çubuğu. Tıklanan parçanın değerleri ve canlı verisi yan panelde. Fare tekerleği sayfayı kaydırır; yakınlaştırma Ctrl + tekerlek.
+  - **Grafikler:** hız-zaman, güç/tork eğrisi (arka plan rengi o hızda sınırlayan parça), sıcaklık-zaman (güç düşürme eşik çizgileriyle), tekrar/tur süreleri. Her grafiğin üstünde tek cümlelik "ne söylüyor" satırı.
+  - **Bütün sonuçlar** tablosu ve güven notu.
 - **Her seçimin etkisi:** Seçili her kademe için "bu seçim olmasaydı fark ne olurdu" listelenir. Bir kademe hiçbir sonucu değiştirmiyorsa fiziksel nedeni yazılır (ör. "tekere giden gücü şu an yazılım güç sınırı belirliyor").
 - **Kalıcı performans:** arka arkaya 20 kez 0-100 km/h ve 12 turluk pist simülasyonu; ısınma yüzünden performansın nasıl düştüğü.
 - **Paket Karşılaştırma:** iki paket (A ve B) stokla birlikte yan yana: tablo, grafikler, uyarılar.
