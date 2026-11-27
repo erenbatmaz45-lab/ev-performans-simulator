@@ -74,6 +74,7 @@ function renderPartInfo(): void {
   if (!part || !isPart(part)) {
     el.innerHTML = `<h4>Parça seçin</h4>
       <p class="muted">Araçta bir parçaya, etiketine ya da alttaki düğmelere tıklayın. Değerleri, canlı simülasyon verisi ve sonuçları burada görünür.</p>
+      <p class="muted tiny" style="margin-top:6px">Parça kızarır: sıcaklık güç düşürme eşiğine yaklaşıyor · kırmızı nabız: o an gücü sınırlayan parça · sürükle: döndür · sağ tık + sürükle: kaydır · Ctrl + tekerlek: yakınlaştır.</p>
       <div class="part-list">${PART_ORDER.map((p) => `<button class="mini" data-part="${p}">${PART_LABELS[p]}</button>`).join('')}</div>`;
     el.querySelectorAll<HTMLButtonElement>('[data-part]').forEach((b) => b.addEventListener('click', () => showPart(b.dataset.part ?? '')));
     return;

@@ -811,8 +811,14 @@ details.warn p {
 
 .viewer-body {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
-  height: 540px;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  /* Dizüstü ekranlarda araç alanı + üst/alt çubuklar tek ekrana sığsın. */
+  height: clamp(340px, calc(100vh - 250px), 560px);
+}
+
+.viewer-bar .hint {
+  margin-left: auto;
+  font-size: 11.5px;
 }
 
 .scene-canvas {
@@ -928,8 +934,11 @@ details.warn p {
   vertical-align: middle;
 }
 
-.legend3d .sep {
-  flex-basis: 100%;
+.legend3d {
+  right: auto;
+  background: rgba(12, 17, 23, 0.7);
+  border-radius: 6px;
+  padding: 3px 8px;
 }
 
 .part-info {

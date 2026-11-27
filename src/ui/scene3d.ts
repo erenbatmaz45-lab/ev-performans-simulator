@@ -209,6 +209,9 @@ export class Scene3D {
   private elapsed = 0;
   private active = true;
   private downPos: { x: number; y: number } | null = null;
+  /** Kullanıcı Ctrl+tekerlekle yakınlaştırdıysa otomatik sığdırma durur (Görünümü sıfırla ile geri gelir). */
+  private userZoomed = false;
+  private fitCam = new THREE.PerspectiveCamera();
 
   onSelect: (part: PartId | null) => void = () => undefined;
   /** Her karede çağrılır (dt saniye). */
@@ -236,6 +239,7 @@ export class Scene3D {
         const dir = this.camera.position.clone().sub(this.controls.target);
         const len = THREE.MathUtils.clamp(dir.length() * Math.exp(e.deltaY * 0.0015), this.controls.minDistance, this.controls.maxDistance);
         this.camera.position.copy(this.controls.target).add(dir.setLength(len));
+        this.userZoomed = true;
       },
       { passive: false },
     );
@@ -679,10 +683,45 @@ export class Scene3D {
 
   resetView(): void {
     this.selected = null;
+    this.userZoomed = false;
     this.focusTarget.copy(DEFAULT_TARGET);
     this.camera.position.copy(DEFAULT_CAMERA);
     this.controls.target.copy(DEFAULT_TARGET);
+    this.camera.position.copy(DEFAULT_TARGET).add(DEFAULT_CAMERA.clone().sub(DEFAULT_TARGET).setLength(this.fitDistance()));
     this.controls.update();
+  }
+
+  /**
+   * Aracın tamamını (patlatılmış görünümde ayrılan parçalar dahil) o anki bakış açısı ve ekran
+   * oranıyla görüntüye sığdıran kamera uzaklığı. Aracın kutusunun 8 köşesi ekrana yansıtılır;
+   * en dıştaki köşe kenara %10 pay kalacak şekilde uzaklık ayarlanır.
+   */
+  private fitDistance(): number {
+    const k = this.explodeK;
+    const min = new THREE.Vector3(-2.32, 0, -0.95 - 0.55 * k);
+    const max = new THREE.Vector3(2.32 + 0.5 * k, 1.75 + 1.05 * k, 0.95 + 0.55 * k);
+    const target = this.controls.target;
+    const dir = this.camera.position.clone().sub(target).normalize();
+    const cam = this.fitCam;
+    cam.fov = this.camera.fov;
+    cam.aspect = this.camera.aspect;
+    cam.near = this.camera.near;
+    cam.far = this.camera.far;
+    cam.updateProjectionMatrix();
+    let d = this.camera.position.distanceTo(target);
+    const corner = new THREE.Vector3();
+    for (let it = 0; it < 6; it++) {
+      cam.position.copy(target).addScaledVector(dir, d);
+      cam.lookAt(target);
+      cam.updateMatrixWorld();
+      let m = 0;
+      for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).project(cam);
+        m = Math.max(m, Math.abs(corner.x), Math.abs(corner.y));
+      }
+      d *= Math.min(2, Math.max(0.5, m / 0.9));
+    }
+    return THREE.MathUtils.clamp(d, this.controls.minDistance, this.controls.maxDistance);
   }
 
   get selectedPart(): PartId | null {
@@ -832,6 +871,13 @@ export class Scene3D {
     const before = this.controls.target.clone();
     this.controls.target.lerp(this.focusTarget, Math.min(1, dt * 4));
     this.camera.position.add(this.controls.target.clone().sub(before));
+    // Araç her ekran boyutunda görüntüye sığsın (seçim yoksa ve kullanıcı yakınlaştırmadıysa).
+    if (!this.userZoomed && !this.selected) {
+      const off = this.camera.position.clone().sub(this.controls.target);
+      const want = this.fitDistance();
+      off.setLength(off.length() + (want - off.length()) * Math.min(1, dt * 6));
+      this.camera.position.copy(this.controls.target).add(off);
+    }
 
     this.scene.updateMatrixWorld();
     if (Math.abs(this.explodeK - this.flowBuiltK) > 1e-3) {
