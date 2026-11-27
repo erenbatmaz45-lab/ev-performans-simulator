@@ -11,7 +11,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "calibrate": "tsx scripts/calibrate.ts",
-    "report": "tsx scripts/report.ts"
+    "report": "tsx scripts/report.ts",
+    "verify": "tsx scripts/verify.ts",
+    "belge": "tsx scripts/belge.ts"
   },
   "dependencies": {
     "chart.js": "^4.6.1",

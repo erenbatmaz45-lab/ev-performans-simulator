@@ -27,6 +27,8 @@ Tarayıcıda `http://localhost:5173` adresini açın.
 | `npx tsc --noEmit` | Tip denetimi (TypeScript strict) |
 | `npm run calibrate` | Leaf modelini veriden yeniden kalibre eder, `src/validation/leaf-calibration.json` dosyasını yazar |
 | `npm run report` | Bu README'deki tabloları üretir |
+| `npm run verify` | Gerçek veriyle bağımsız denetim: veri bütünlüğü, ayrı kodla yeniden hesap, enerji korunumu, yeniden üretilebilirlik, 80 paket + uç koşul taraması (39 denetim) |
+| `npm run belge` | [docs/FORMULLER-VE-VERILER.md](docs/FORMULLER-VE-VERILER.md) belgesini koddan üretir: bütün veriler, formüller ve kaynakları |
 | `npm run build` | Tip denetimi + üretim derlemesi (`dist/`) |
 
 ## Uygulama ne gösterir
@@ -84,6 +86,8 @@ tests/          her fizik modülünün testi + katalog, uyarı, etki ve Leaf do�
 **Deterministiklik.** Rastgele sayı kullanılmaz; bütün integrasyonlar sabit adımlıdır, kalibrasyon doğrusal en küçük kareler ve sabit başlangıçlı desen aramasıdır. Aynı girdi her çalıştırmada aynı sonucu verir (testlerle denetlenir).
 
 ## Modeller ve denklemleri
+
+Bu bölüm özettir. Her verinin sayısı, kaynağı ve hangi formülde kullanıldığı için: [docs/FORMULLER-VE-VERILER.md](docs/FORMULLER-VE-VERILER.md).
 
 **Batarya** (Thevenin: OCV + R0 + bir RC kolu)
 

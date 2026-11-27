@@ -78,7 +78,7 @@ export const CATALOG: ModCategory[] = [
       {
         short: 'K2',
         name: 'Büyük paket 82 kWh (96s4p eşdeğeri)',
-        description: '~232 Ah; tepe 4,5C (1040 A), sürekli 2C; iç direnç −%44; +70 kg.',
+        description: '~231 Ah; tepe 4,5C (1040 A), sürekli 2C; iç direnç −%44; +70 kg.',
         source:
           'Veri sayfası sınıfı: K1 hücreleri, paralel sayısı 3→4 (direnç ∝ 1/paralel). Kütle: ~+20 kWh × ~3,5 kg/kWh paket düzeyi (varsayım).',
         apply: (v, s) => {
