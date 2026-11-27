@@ -26,8 +26,9 @@ Tarayıcıda `http://localhost:5173` adresini açın.
 | `npm test` | Bütün testleri çalıştırır (tarayıcı gerekmez) |
 | `npx tsc --noEmit` | Tip denetimi (TypeScript strict) |
 | `npm run calibrate` | Leaf modelini veriden yeniden kalibre eder, `src/validation/leaf-calibration.json` dosyasını yazar |
-| `npm run report` | Bu README'deki tabloları üretir |
-| `npm run verify` | Gerçek veriyle bağımsız denetim: veri bütünlüğü, ayrı kodla yeniden hesap, enerji korunumu, yeniden üretilebilirlik, 80 paket + uç koşul taraması, kendi sürüşüm denetimleri (42 denetim) |
+| `npm run report` | Bu README'deki tabloları üretir (önce/sonra karşılaştırması dahil) |
+| `npm run analiz` | [docs/HATA-ANALIZI.md](docs/HATA-ANALIZI.md) belgesini koddan üretir: büyük yüzde hataların kaynağı, bulunan model hataları ve düzeltmelerin etkisi |
+| `npm run verify` | Gerçek veriyle bağımsız denetim: veri bütünlüğü, ayrı kodla yeniden hesap, enerji korunumu, yeniden üretilebilirlik, 80 paket + uç koşul taraması, kendi sürüşüm denetimleri, hata analizi belgesinin güncelliği (44 denetim) |
 | `npm run belge` | [docs/FORMULLER-VE-VERILER.md](docs/FORMULLER-VE-VERILER.md) belgesini koddan üretir: bütün veriler, formüller ve kaynakları |
 | `npm run build` | Tip denetimi + üretim derlemesi (`dist/`) |
 
@@ -68,7 +69,7 @@ src/
     endurance.ts    tekrarlı hızlanma testi
     lap.ts          pist turu simülasyonu
     drive.ts        kullanıcının sürüş profili (bölüm bölüm hız, süre, geçiş) — ileri yönlü simülasyon
-    metrics.ts      hata ölçüleri (MAE, RMSE, MAPE, wMAPE, nRMSE)
+    metrics.ts      hata ölçüleri (MAE, RMSE, klasik ve eşikli MAPE, wMAPE, nRMSE)
     simulate.ts     TEK giriş noktası: VehicleConfig → FullResult
   vehicle/
     leaf.ts         stok Leaf e+ (her değer ÖZELLİK / VERİ / VARSAYIM olarak etiketli)
@@ -83,10 +84,12 @@ src/
     data.ts             veri yükleme (akım işareti burada bir kez çevrilir)
     calibrate.ts        7 adımlı deterministik kalibrasyon
     leafValidation.ts   3 döngü × 2 mod karşılaştırma
+    errorAnalysis.ts    hata kaynağı analizi (büyüklük, evre, zaman kayması, rejenerasyon, düzeltmelerin etkisi)
+    errorAnalysisReport.ts  docs/HATA-ANALIZI.md metni
     parameters.ts       her model değerinin kaynağı
     leaf-calibration.json   `npm run calibrate` çıktısı
   ui/           Arayüz (TypeScript + DOM, çerçeve yok), Three.js sahnesi, Chart.js grafikleri
-scripts/        calibrate.ts, report.ts
+scripts/        calibrate.ts, report.ts, analiz.ts, verify.ts, belge.ts
 tests/          her fizik modülünün testi + katalog, uyarı, etki ve Leaf doğrulama testleri
 ```
 
@@ -176,7 +179,7 @@ P_batarya = T·ω + P_bakır + P_demir + P_inv + P_yardımcı
 
 **Kalıcı performans.** Tekrarlı hızlanma: tam gaz 0→100 km/h, 0,5 g frenleme (rejeneratif + sürtünme), 5 s bekleme; 20 tekrar. Pist: 2,26 km sentetik pistte yarı-statik nokta-kütle tur simülasyonu (viraj hız sınırı, geriye doğru frenleme geçişi, ileriye doğru hızlanma), 12 tur. Isıl durum ve SOC tekrarlar/turlar arasında taşınır.
 
-**Hata ölçüleri.** MAE, RMSE, klasik MAPE; ölçüm sıfıra yakınken şişmeyen iki ölçü: `wMAPE = Σ|hata|/Σ|ölçüm|` ve `nRMSE = RMSE/(maks − min ölçüm)`.
+**Hata ölçüleri.** MAE, RMSE, klasik MAPE; eşikli MAPE (yalnız `|ölçüm| > %5·(maks − min ölçüm)` örnekleri); ölçüm sıfıra yakınken şişmeyen iki ölçü: `wMAPE = Σ|hata|/Σ|ölçüm|` ve `nRMSE = RMSE/(maks − min ölçüm)`.
 
 ## Modifiye kademeleri ve kaynakları
 
@@ -248,7 +251,7 @@ Kaynak sınıfları: **veri sayfası sınıfı** (bir ürün ailesinin yayımlan
 3. Batarya: `V = a + b·SOC − R0·I − R1·I_süzülmüş(τ)`; τ ızgarada taranır.
 4. Motor kaybı: `V·I − T·ω − yardımcı − P_inv(T)` üzerinde negatif olmayan en küçük kareler.
 5. Yol yükü: tahrik örneklerinde `T·G·η/r − ½ρCdA·v² = m_etkin·a + F0 + c1·v`.
-6. Rejenerasyon payı ve tavanı: frenleme örnekleri.
+6. Rejenerasyon payı ve tavanı: frenleme örnekleri. Batarya şarj sınırına dayanmış örnekler (akım sabitken tork değişiyor) paya katılmaz. Düşük hız sönüm hızı ızgara taramasıyla veriden seçilir.
 7. Isıl ağ: ölçülen torkla sürülen modelin motor ve inverter sıcaklığı hatasını en aza indiren 8 parametre.
 
 ### Model değerlerinin kaynağı
@@ -270,7 +273,8 @@ Kaynak sınıfları: **veri sayfası sınıfı** (bir ürün ailesinin yayımlan
 | Motor kaybı katsayıları | kc 22,3 mW/Nm² · ki 1,53 W·s/rad · kp 3,65 % | VERİ | V·I − T·ω − yardımcı − inverter kaybı regresyonu; RMSE 537 W |
 | Dönen kütle eşdeğeri | 51,5 kg | VERİ | Tahrik örneklerinde kuvvet–ivme regresyonu |
 | Yuvarlanma direnci Crr / hız terimi | 0,0089 / 1,99 N·s/m | VERİ | Aynı regresyon; kuvvet RMSE 116 N |
-| Rejenerasyon payı / güç tavanı | %87 / 42,8 kW | VERİ | Frenleme örnekleri; tavan = veride görülen en büyük değer |
+| Rejenerasyon payı / güç tavanı | %94 / 42,8 kW | VERİ | Frenleme örnekleri; batarya şarj sınırına dayanmış 42 örnek dışarıda; tavan = veride görülen en büyük değer |
+| Rejenerasyon düşük hız sönümü | 0,25 m/s (0,9 km/h) | VERİ | 15 km/h altındaki 124 frenleme örneğinde tork hatasını en aza indiren ızgara değeri (önceden 2 m/s varsayımdı) |
 | Sargı ısı kapasitesi / direnci | 2.354 J/K / 0,113 K/W | VERİ | Motor + inverter sıcaklığı uydurması; RMSE 0,66 °C |
 | Stator ısı kapasitesi / suya direnç | 5.875 J/K / 0,0139 K/W | VERİ | Aynı uydurma |
 | Su devresi kapasitesi / radyatör | 74,9 kJ/K / 177 + 2,83·v W/K | VERİ | Zayıf belirlenir: veride su yalnız ~5 K ısınıyor |
@@ -288,57 +292,165 @@ Kaynak sınıfları: **veri sayfası sınıfı** (bir ürün ailesinin yayımlan
 
 Birimler sinyalin birimidir. Tablolardaki sayılar `npm run report` çıktısıdır (ondalık ayırıcı nokta).
 
-| Döngü | Mod | Sinyal | MAE | RMSE | MAPE % (klasik) | wMAPE % | nRMSE % (aralık) |
-|---|---|---|---|---|---|---|---|
-| UDDS | Tahmin Modu | Motor torku (Nm) | 4.21 | 8.01 | 101.3 | 14.2 | 3.1 |
-| UDDS | Tahmin Modu | Batarya akımı (A) | 1.84 | 3.53 | 38.8 | 10.9 | 2.3 |
-| UDDS | Tahmin Modu | Batarya gerilimi (V) | 0.22 | 0.28 | 0.1 | 0.1 | 4.4 |
-| UDDS | Tahmin Modu | SOC (%) | 0.03 | 0.04 | 0.0 | 0.0 | 1.8 |
-| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 0.44 | 0.53 | 1.3 | 1.3 | 3.5 |
-| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 | 0.63 | 2.2 | 2.2 | 12.7 |
-| UDDS | Doğrulama Modu | Batarya akımı (A) | 0.58 | 0.87 | 18.3 | 3.5 | 0.6 |
-| UDDS | Doğrulama Modu | Batarya gerilimi (V) | 0.21 | 0.28 | 0.1 | 0.1 | 4.3 |
-| UDDS | Doğrulama Modu | SOC (%) | 0.07 | 0.08 | 0.1 | 0.1 | 3.6 |
-| UDDS | Doğrulama Modu | Motor sıcaklığı (°C) | 0.39 | 0.50 | 1.2 | 1.1 | 3.3 |
-| UDDS | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.52 | 0.62 | 2.1 | 2.1 | 12.4 |
-| HWY | Tahmin Modu | Motor torku (Nm) | 1.60 | 3.03 | 11.7 | 7.3 | 1.4 |
-| HWY | Tahmin Modu | Batarya akımı (A) | 2.05 | 3.02 | 15.9 | 6.6 | 1.8 |
-| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.16 | 0.21 | 0.0 | 0.0 | 2.3 |
-| HWY | Tahmin Modu | SOC (%) | 0.06 | 0.07 | 0.1 | 0.1 | 2.0 |
-| HWY | Tahmin Modu | Motor sıcaklığı (°C) | 0.58 | 0.72 | 1.4 | 1.4 | 9.0 |
-| HWY | Tahmin Modu | Inverter sıcaklığı (°C) | 0.40 | 0.46 | 1.6 | 1.6 | 23.1 |
-| HWY | Doğrulama Modu | Batarya akımı (A) | 0.97 | 1.27 | 4.8 | 3.1 | 0.7 |
-| HWY | Doğrulama Modu | Batarya gerilimi (V) | 0.14 | 0.18 | 0.0 | 0.0 | 2.0 |
-| HWY | Doğrulama Modu | SOC (%) | 0.06 | 0.07 | 0.1 | 0.1 | 1.9 |
-| HWY | Doğrulama Modu | Motor sıcaklığı (°C) | 0.57 | 0.70 | 1.4 | 1.4 | 8.8 |
-| HWY | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.40 | 0.46 | 1.6 | 1.6 | 23.1 |
-| US06 | Tahmin Modu | Motor torku (Nm) | 5.88 | 11.56 | 60.4 | 12.4 | 2.7 |
-| US06 | Tahmin Modu | Batarya akımı (A) | 5.52 | 8.46 | 28.2 | 10.0 | 2.3 |
-| US06 | Tahmin Modu | Batarya gerilimi (V) | 0.38 | 0.48 | 0.1 | 0.1 | 2.7 |
-| US06 | Tahmin Modu | SOC (%) | 0.02 | 0.03 | 0.0 | 0.0 | 0.8 |
-| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 0.89 | 1.26 | 1.7 | 1.7 | 4.5 |
-| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 | 0.81 | 1.9 | 1.9 | 16.1 |
-| US06 | Doğrulama Modu | Batarya akımı (A) | 1.46 | 2.20 | 6.5 | 2.7 | 0.6 |
-| US06 | Doğrulama Modu | Batarya gerilimi (V) | 0.30 | 0.38 | 0.1 | 0.1 | 2.1 |
-| US06 | Doğrulama Modu | SOC (%) | 0.05 | 0.06 | 0.1 | 0.1 | 1.6 |
-| US06 | Doğrulama Modu | Motor sıcaklığı (°C) | 0.76 | 0.97 | 1.5 | 1.5 | 3.5 |
-| US06 | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.53 | 0.78 | 1.9 | 1.9 | 15.6 |
+| Döngü | Mod | Sinyal | MAE | RMSE | MAPE % (klasik) | Eşikli MAPE % (ölçüm > aralığın %5'i) | wMAPE % | nRMSE % (aralık) |
+|---|---|---|---|---|---|---|---|---|
+| UDDS | Tahmin Modu | Motor torku (Nm) | 4.20 | 7.91 | 113.1 | 13.7 | 14.1 | 3.1 |
+| UDDS | Tahmin Modu | Batarya akımı (A) | 1.91 | 3.98 | 53.3 | 11.2 | 11.4 | 2.6 |
+| UDDS | Tahmin Modu | Batarya gerilimi (V) | 0.26 | 0.32 | 0.1 | 0.1 | 0.1 | 5.0 |
+| UDDS | Tahmin Modu | SOC (%) | 0.06 | 0.07 | 0.1 | 0.1 | 0.1 | 3.2 |
+| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 0.56 | 0.68 | 1.6 | 1.6 | 1.6 | 4.5 |
+| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 | 0.65 | 2.2 | 2.2 | 2.2 | 13.0 |
+| UDDS | Doğrulama Modu | Batarya akımı (A) | 0.58 | 0.87 | 18.3 | 4.0 | 3.5 | 0.6 |
+| UDDS | Doğrulama Modu | Batarya gerilimi (V) | 0.21 | 0.28 | 0.1 | 0.1 | 0.1 | 4.3 |
+| UDDS | Doğrulama Modu | SOC (%) | 0.07 | 0.08 | 0.1 | 0.1 | 0.1 | 3.6 |
+| UDDS | Doğrulama Modu | Motor sıcaklığı (°C) | 0.39 | 0.50 | 1.2 | 1.2 | 1.1 | 3.3 |
+| UDDS | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.52 | 0.62 | 2.1 | 2.1 | 2.1 | 12.4 |
+| HWY | Tahmin Modu | Motor torku (Nm) | 1.52 | 2.75 | 11.6 | 6.2 | 7.0 | 1.3 |
+| HWY | Tahmin Modu | Batarya akımı (A) | 2.00 | 2.95 | 16.0 | 6.8 | 6.4 | 1.7 |
+| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.16 | 0.20 | 0.0 | 0.0 | 0.0 | 2.3 |
+| HWY | Tahmin Modu | SOC (%) | 0.05 | 0.06 | 0.1 | 0.1 | 0.1 | 1.8 |
+| HWY | Tahmin Modu | Motor sıcaklığı (°C) | 0.58 | 0.72 | 1.4 | 1.4 | 1.4 | 9.0 |
+| HWY | Tahmin Modu | Inverter sıcaklığı (°C) | 0.40 | 0.46 | 1.6 | 1.6 | 1.6 | 23.1 |
+| HWY | Doğrulama Modu | Batarya akımı (A) | 0.97 | 1.27 | 4.8 | 3.5 | 3.1 | 0.7 |
+| HWY | Doğrulama Modu | Batarya gerilimi (V) | 0.14 | 0.18 | 0.0 | 0.0 | 0.0 | 2.0 |
+| HWY | Doğrulama Modu | SOC (%) | 0.06 | 0.07 | 0.1 | 0.1 | 0.1 | 1.9 |
+| HWY | Doğrulama Modu | Motor sıcaklığı (°C) | 0.57 | 0.70 | 1.4 | 1.4 | 1.4 | 8.8 |
+| HWY | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.40 | 0.46 | 1.6 | 1.6 | 1.6 | 23.1 |
+| US06 | Tahmin Modu | Motor torku (Nm) | 5.15 | 9.68 | 60.9 | 9.3 | 10.8 | 2.3 |
+| US06 | Tahmin Modu | Batarya akımı (A) | 5.27 | 8.22 | 28.9 | 10.7 | 9.6 | 2.3 |
+| US06 | Tahmin Modu | Batarya gerilimi (V) | 0.35 | 0.46 | 0.1 | 0.1 | 0.1 | 2.5 |
+| US06 | Tahmin Modu | SOC (%) | 0.04 | 0.05 | 0.0 | 0.0 | 0.0 | 1.4 |
+| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 0.80 | 1.07 | 1.6 | 1.6 | 1.5 | 3.8 |
+| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 | 0.79 | 1.9 | 1.9 | 1.9 | 15.9 |
+| US06 | Doğrulama Modu | Batarya akımı (A) | 1.46 | 2.20 | 6.5 | 3.0 | 2.7 | 0.6 |
+| US06 | Doğrulama Modu | Batarya gerilimi (V) | 0.30 | 0.38 | 0.1 | 0.1 | 0.1 | 2.1 |
+| US06 | Doğrulama Modu | SOC (%) | 0.05 | 0.06 | 0.1 | 0.1 | 0.1 | 1.6 |
+| US06 | Doğrulama Modu | Motor sıcaklığı (°C) | 0.76 | 0.97 | 1.5 | 1.5 | 1.5 | 3.5 |
+| US06 | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.53 | 0.78 | 1.9 | 1.9 | 1.9 | 15.6 |
 
 | Döngü | Mod | Ölçülen enerji (Wh) | Simülasyon (Wh) | Fark % | Ölçülen Wh/km | Sim Wh/km | Son SOC ölçüm / sim (%) |
 |---|---|---|---|---|---|---|---|
-| UDDS | Tahmin Modu | 1539 | 1498 | -2.6 | 128.4 | 125.0 | 95.3 / 95.33 |
+| UDDS | Tahmin Modu | 1539 | 1448 | -5.9 | 128.4 | 120.8 | 95.3 / 95.40 |
 | UDDS | Doğrulama Modu | 1539 | 1555 | 1.1 | 128.4 | 129.8 | 95.3 / 95.24 |
-| HWY | Tahmin Modu | 2256 | 2330 | 3.3 | 136.6 | 141.1 | 92.0 / 91.89 |
+| HWY | Tahmin Modu | 2256 | 2315 | 2.6 | 136.6 | 140.2 | 92.0 / 91.91 |
 | HWY | Doğrulama Modu | 2256 | 2319 | 2.8 | 136.6 | 140.4 | 92.0 / 91.90 |
-| US06 | Tahmin Modu | 2426 | 2430 | 0.2 | 188.5 | 188.8 | 86.2 / 86.24 |
+| US06 | Tahmin Modu | 2426 | 2383 | -1.8 | 188.5 | 185.1 | 86.2 / 86.30 |
 | US06 | Doğrulama Modu | 2426 | 2374 | -2.1 | 188.5 | 184.5 | 86.2 / 86.32 |
 
 **Nasıl okunmalı.**
 
-- Döngü enerjisi hatası altı durumda **−2,6 % ile +3,3 %** arasında. Menzil hesabı bu tüketim modeline dayanır.
-- Klasik MAPE, akım ve torkta çok büyük çıkar (UDDS torkunda %101) çünkü ölçüm duruşlarda sıfıra yaklaşır; aynı sinyallerde nRMSE %1,4–3,1'dir. Bu yüzden iki ölçü birlikte raporlanır.
-- Sıcaklıklarda nRMSE büyük görünür (inverterde %12–23) çünkü ölçümün aralığı dardır (inverter sıcaklığı döngü boyunca 2–5 °C değişir, sensör çözünürlüğü 1 °C). Mutlak hata 0,4–0,9 °C'dir.
-- Doğrulama modunda akım RMSE değeri tahmin modunun %25–42 kadarıdır: tahmin modundaki hatanın büyük kısmı tork tahmininden (yol yükü ve rejenerasyon paylaşımı) gelir.
+- **Eşikli MAPE** yalnız ölçümün, ölçüm aralığının %5'inden büyük olduğu örneklerde yüzde hatadır. Eşik veriden seçildi: örnek başına yüzde hata bu eşiğin altında 1/|ölçüm| gibi patlar, üstünde aşağı yukarı sabit kalır (gerekçe ve sayılar: [docs/HATA-ANALIZI.md](docs/HATA-ANALIZI.md)). Gerilim, SOC ve sıcaklıkta ölçüm sıfırdan uzak olduğu için iki MAPE aynıdır.
+- **Klasik MAPE** akım ve torkta çok büyük çıkar (UDDS torkunda %113,1). Nedeni model değil, ölçümün sıfıra çok yakın olduğu anlardır: duruş, kalkış ve duruşun 1 saniyelik örneklemeye denk gelen kenarları, frenlemede akımın sıfırdan geçtiği saniyeler. UDDS torkunda klasik MAPE toplamının %91,6'sı ölçümün aralığın %5'inden küçük olduğu örneklerden gelir; aynı satırda eşikli MAPE %13,7, nRMSE %3,1'dir. Klasik MAPE gizlenmez; ölçüler birlikte raporlanır.
+- Döngü enerjisi hatası beş durumda **−2,1 % ile +2,8 %** arasında; UDDS tahmin modunda **−5,9 %**. UDDS batarya neredeyse doluyken başlar ve orada bataryanın şarj sınırı frenlemede geri kazanılan enerjiyi kısar; bu sınır modelde yok (aşağıdaki "Hata analizi turu" ve "Bilinen sınırlamalar"). Menzil hesabı bu tüketim modeline dayanır.
+- Sıcaklıklarda nRMSE büyük görünür (inverterde %12–23) çünkü ölçümün aralığı dardır: inverter sıcaklığı döngü boyunca 2–5 °C değişir ve sensör tam derece verir. Yalnız bu yuvarlama HWY inverter sıcaklığında %14,4 nRMSE tabanı oluşturur. Mutlak hata 0,4–0,8 °C'dir.
+- Doğrulama modunda akım RMSE değeri tahmin modunun %22–43 kadarıdır: tahmin modundaki hatanın büyük kısmı tork tahmininden (yol yükü ve rejenerasyon) gelir.
+
+### Hata analizi turu: önce / sonra
+
+Klasik MAPE'nin büyük çıktığı satırlar baştan sona incelendi; ayrıntılar ve bütün ara tablolar [docs/HATA-ANALIZI.md](docs/HATA-ANALIZI.md) belgesindedir (`npm run analiz` koddan üretir). Özet:
+
+- **Büyük klasik MAPE'nin kaynağı:** ölçümün sıfıra çok yakın olduğu örnekler. Simülasyon ±3 s kaydırılınca hata her sinyalde artıyor, ivme için merkezi fark en iyi sonucu veriyor; yani zaman kayması yok. Sabit hızda ortalama tork ölçümle uyumlu, dolayısıyla yol yükü doğru.
+- **Bulunan ve düzeltilen model hataları** (ikisi de rejenerasyonda, ikisi de veriden kalibre ediliyor):
+  1. Önceki model rejeneratif torku 7,2 km/h altında hızla orantılı azaltıyordu (varsayım). Ölçüm rejenerasyonun neredeyse durana kadar sürdüğünü gösterdi (UDDS'de 0–2 km/h bandında bile ölçülen fren torku, gereken torkun 0,78 katı). Sönüm hızı artık veriden seçiliyor (0,25 m/s).
+  2. UDDS'de batarya neredeyse doluyken frenleme akımı batarya yönetimince sınırlanıyor; bu örnekler eskiden "fren payı" uydurmasına girip payı %87'ye çekiyordu. Artık dışarıda bırakılıyor; pay %94 oldu (HWY tek başına 0,93, US06 tek başına 0,96 verir).
+- **Kabul ölçütü:** her değişiklik, kalibrasyon dışında bırakılan döngüdeki performansa göre değerlendirildi. Dışarıda bırakılan üç döngünün ortalamasında tork RMSE 8,31 → 7,33 Nm, akım RMSE 5,62 → 5,43 A, |enerji farkı| %2,68 → %2,49 oldu. Dışarıda bırakılan UDDS'de akım RMSE 4,19 → 4,22 A ve |enerji farkı| %1,37 → %1,72 ile biraz kötüleşti.
+- **Kötüleşen ölçüler (kalibrasyon içi):** UDDS tahmin modunda enerji farkı −2,6 % → −5,9 %, akım RMSE 3,53 → 3,98 A; SOC, gerilim ve motor sıcaklığı hataları da biraz arttı. Önceki pay, modelde olmayan şarj sınırını UDDS'ye uyacak biçimde gizliyordu. Sınırın kendisi yalnız UDDS'de görüldüğü için çapraz doğrulamayla sınanamıyor ve modele eklenmedi.
+- **Klasik MAPE bazı satırlarda yükseldi.** UDDS torkunda klasik MAPE %101,3 → %113,1 çıkarken tork RMSE 8,01 → 7,91 Nm ve eşikli MAPE %14,1 → %13,7 düştü: düzeltilen düşük hız rejenerasyonu duruşa yaklaşırken ölçüme yaklaştı (bu evrede tork MAE 15,21 → 12,40 Nm), ama son saniyelerde ölçüm sıfıra çok yakın olduğu için yüzde hata büyüdü. UDDS akımında klasik MAPE %38,8 → %53,3 çıktı; orada akım RMSE de (3,53 → 3,98 A) şarj sınırı yüzünden arttı.
+- **Denenen ama alınmayan:** kayıp modeline girdap akımı (ω²) terimi. Dışarıda bırakılan döngüde iyileştirmedi; yüksek devir verisi yalnız US06'da olduğu için terim veriden ayrıştırılamıyor.
+- Bu turda modifiye senaryoları da biraz değişti (ör. stok menzil 325 → 332 km, tekrarlı hızlanmada 20. tekrar 7,91 → 8,14 s): daha fazla rejenerasyon hem menzili hem frenlemede motor ısınmasını artırıyor.
+
+"Önceki model", bu turdan önceki kalibrasyonun aynı kodla yeniden üretilmiş hâlidir (`LEGACY_CALIBRATION_OPTIONS`); tablolar `npm run report` çıktısıdır.
+
+**Hata tablosu (önceki → güncel):**
+
+| Döngü | Mod | Sinyal | MAE | RMSE | MAPE % (klasik) | Eşikli MAPE % (>%5) | nRMSE % |
+|---|---|---|---|---|---|---|---|
+| UDDS | Tahmin Modu | Motor torku (Nm) | 4.21 → 4.20 | 8.01 → 7.91 | 101.3 → 113.1 | 14.1 → 13.7 | 3.1 → 3.1 |
+| UDDS | Tahmin Modu | Batarya akımı (A) | 1.84 → 1.91 | 3.53 → 3.98 | 38.8 → 53.3 | 10.9 → 11.2 | 2.3 → 2.6 |
+| UDDS | Tahmin Modu | Batarya gerilimi (V) | 0.22 → 0.26 | 0.28 → 0.32 | 0.1 → 0.1 | 0.1 → 0.1 | 4.4 → 5.0 |
+| UDDS | Tahmin Modu | SOC (%) | 0.03 → 0.06 | 0.04 → 0.07 | 0.0 → 0.1 | 0.0 → 0.1 | 1.8 → 3.2 |
+| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 0.44 → 0.56 | 0.53 → 0.68 | 1.3 → 1.6 | 1.3 → 1.6 | 3.5 → 4.5 |
+| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 → 0.54 | 0.63 → 0.65 | 2.2 → 2.2 | 2.2 → 2.2 | 12.7 → 13.0 |
+| UDDS | Doğrulama Modu | Batarya akımı (A) | 0.58 → 0.58 | 0.87 → 0.87 | 18.3 → 18.3 | 4.0 → 4.0 | 0.6 → 0.6 |
+| UDDS | Doğrulama Modu | Batarya gerilimi (V) | 0.21 → 0.21 | 0.28 → 0.28 | 0.1 → 0.1 | 0.1 → 0.1 | 4.3 → 4.3 |
+| UDDS | Doğrulama Modu | SOC (%) | 0.07 → 0.07 | 0.08 → 0.08 | 0.1 → 0.1 | 0.1 → 0.1 | 3.6 → 3.6 |
+| UDDS | Doğrulama Modu | Motor sıcaklığı (°C) | 0.39 → 0.39 | 0.50 → 0.50 | 1.2 → 1.2 | 1.2 → 1.2 | 3.3 → 3.3 |
+| UDDS | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.52 → 0.52 | 0.62 → 0.62 | 2.1 → 2.1 | 2.1 → 2.1 | 12.4 → 12.4 |
+| HWY | Tahmin Modu | Motor torku (Nm) | 1.60 → 1.52 | 3.03 → 2.75 | 11.7 → 11.6 | 6.4 → 6.2 | 1.4 → 1.3 |
+| HWY | Tahmin Modu | Batarya akımı (A) | 2.05 → 2.00 | 3.02 → 2.95 | 15.9 → 16.0 | 7.0 → 6.8 | 1.8 → 1.7 |
+| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.16 → 0.16 | 0.21 → 0.20 | 0.0 → 0.0 | 0.0 → 0.0 | 2.3 → 2.3 |
+| HWY | Tahmin Modu | SOC (%) | 0.06 → 0.05 | 0.07 → 0.06 | 0.1 → 0.1 | 0.1 → 0.1 | 2.0 → 1.8 |
+| HWY | Tahmin Modu | Motor sıcaklığı (°C) | 0.58 → 0.58 | 0.72 → 0.72 | 1.4 → 1.4 | 1.4 → 1.4 | 9.0 → 9.0 |
+| HWY | Tahmin Modu | Inverter sıcaklığı (°C) | 0.40 → 0.40 | 0.46 → 0.46 | 1.6 → 1.6 | 1.6 → 1.6 | 23.1 → 23.1 |
+| HWY | Doğrulama Modu | Batarya akımı (A) | 0.97 → 0.97 | 1.27 → 1.27 | 4.8 → 4.8 | 3.5 → 3.5 | 0.7 → 0.7 |
+| HWY | Doğrulama Modu | Batarya gerilimi (V) | 0.14 → 0.14 | 0.18 → 0.18 | 0.0 → 0.0 | 0.0 → 0.0 | 2.0 → 2.0 |
+| HWY | Doğrulama Modu | SOC (%) | 0.06 → 0.06 | 0.07 → 0.07 | 0.1 → 0.1 | 0.1 → 0.1 | 1.9 → 1.9 |
+| HWY | Doğrulama Modu | Motor sıcaklığı (°C) | 0.57 → 0.57 | 0.70 → 0.70 | 1.4 → 1.4 | 1.4 → 1.4 | 8.8 → 8.8 |
+| HWY | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.40 → 0.40 | 0.46 → 0.46 | 1.6 → 1.6 | 1.6 → 1.6 | 23.1 → 23.1 |
+| US06 | Tahmin Modu | Motor torku (Nm) | 5.88 → 5.15 | 11.56 → 9.68 | 60.4 → 60.9 | 10.7 → 9.3 | 2.7 → 2.3 |
+| US06 | Tahmin Modu | Batarya akımı (A) | 5.52 → 5.27 | 8.46 → 8.22 | 28.2 → 28.9 | 11.3 → 10.7 | 2.3 → 2.3 |
+| US06 | Tahmin Modu | Batarya gerilimi (V) | 0.38 → 0.35 | 0.48 → 0.46 | 0.1 → 0.1 | 0.1 → 0.1 | 2.7 → 2.5 |
+| US06 | Tahmin Modu | SOC (%) | 0.02 → 0.04 | 0.03 → 0.05 | 0.0 → 0.0 | 0.0 → 0.0 | 0.8 → 1.4 |
+| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 0.89 → 0.80 | 1.26 → 1.07 | 1.7 → 1.6 | 1.7 → 1.6 | 4.5 → 3.8 |
+| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.54 → 0.54 | 0.81 → 0.79 | 1.9 → 1.9 | 1.9 → 1.9 | 16.1 → 15.9 |
+| US06 | Doğrulama Modu | Batarya akımı (A) | 1.46 → 1.46 | 2.20 → 2.20 | 6.5 → 6.5 | 3.0 → 3.0 | 0.6 → 0.6 |
+| US06 | Doğrulama Modu | Batarya gerilimi (V) | 0.30 → 0.30 | 0.38 → 0.38 | 0.1 → 0.1 | 0.1 → 0.1 | 2.1 → 2.1 |
+| US06 | Doğrulama Modu | SOC (%) | 0.05 → 0.05 | 0.06 → 0.06 | 0.1 → 0.1 | 0.1 → 0.1 | 1.6 → 1.6 |
+| US06 | Doğrulama Modu | Motor sıcaklığı (°C) | 0.76 → 0.76 | 0.97 → 0.97 | 1.5 → 1.5 | 1.5 → 1.5 | 3.5 → 3.5 |
+| US06 | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.53 → 0.53 | 0.78 → 0.78 | 1.9 → 1.9 | 1.9 → 1.9 | 15.6 → 15.6 |
+
+| Döngü | Mod | Enerji farkı % | Sim Wh/km | Son SOC sim (%) |
+|---|---|---|---|---|
+| UDDS | Tahmin Modu | -2.6 → -5.9 | 125.0 → 120.8 | 95.33 → 95.40 |
+| UDDS | Doğrulama Modu | 1.1 → 1.1 | 129.8 → 129.8 | 95.24 → 95.24 |
+| HWY | Tahmin Modu | 3.3 → 2.6 | 141.1 → 140.2 | 91.89 → 91.91 |
+| HWY | Doğrulama Modu | 2.8 → 2.8 | 140.4 → 140.4 | 91.90 → 91.90 |
+| US06 | Tahmin Modu | 0.2 → -1.8 | 188.8 → 185.1 | 86.24 → 86.30 |
+| US06 | Doğrulama Modu | -2.1 → -2.1 | 184.5 → 184.5 | 86.32 → 86.32 |
+
+**Çapraz doğrulama (önceki → güncel):**
+
+| Dışarıda bırakılan | Mod | Sinyal | MAE | nRMSE % | Enerji farkı % |
+|---|---|---|---|---|---|
+| UDDS | Tahmin Modu | Motor torku (Nm) | 4.54 → 4.46 | 3.3 → 3.2 | — |
+| UDDS | Tahmin Modu | Batarya akımı (A) | 2.14 → 2.15 | 2.8 → 2.8 | — |
+| UDDS | Tahmin Modu | Batarya gerilimi (V) | 0.45 → 0.45 | 9.5 → 9.5 | — |
+| UDDS | Tahmin Modu | SOC (%) | 0.03 → 0.03 | 1.7 → 1.7 | — |
+| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 1.62 → 1.71 | 12.5 → 13.2 | — |
+| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 1.27 → 1.29 | 29.4 → 29.8 | — |
+| UDDS | Tahmin Modu | Döngü enerjisi (Wh) | — | — | -1.4 → -1.7 |
+| UDDS | Doğrulama Modu | Batarya akımı (A) | 0.60 → 0.60 | 0.6 → 0.6 | — |
+| UDDS | Doğrulama Modu | Batarya gerilimi (V) | 0.52 → 0.52 | 10.3 → 10.3 | — |
+| UDDS | Doğrulama Modu | SOC (%) | 0.08 → 0.08 | 3.8 → 3.8 | — |
+| UDDS | Doğrulama Modu | Motor sıcaklığı (°C) | 1.05 → 1.05 | 7.9 → 7.9 | — |
+| UDDS | Doğrulama Modu | Inverter sıcaklığı (°C) | 1.13 → 1.13 | 26.8 → 26.8 | — |
+| UDDS | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | 1.2 → 1.2 |
+| HWY | Tahmin Modu | Motor torku (Nm) | 1.61 → 1.52 | 1.4 → 1.3 | — |
+| HWY | Tahmin Modu | Batarya akımı (A) | 2.32 → 2.26 | 1.9 → 1.8 | — |
+| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.17 → 0.17 | 2.4 → 2.3 | — |
+| HWY | Tahmin Modu | SOC (%) | 0.09 → 0.08 | 3.2 → 3.0 | — |
+| HWY | Tahmin Modu | Motor sıcaklığı (°C) | 0.59 → 0.59 | 9.3 → 9.3 | — |
+| HWY | Tahmin Modu | Inverter sıcaklığı (°C) | 0.39 → 0.39 | 24.6 → 24.6 | — |
+| HWY | Tahmin Modu | Döngü enerjisi (Wh) | — | — | 5.5 → 4.8 |
+| HWY | Doğrulama Modu | Batarya akımı (A) | 1.39 → 1.39 | 1.0 → 1.0 | — |
+| HWY | Doğrulama Modu | Batarya gerilimi (V) | 0.15 → 0.15 | 2.0 → 2.0 | — |
+| HWY | Doğrulama Modu | SOC (%) | 0.09 → 0.09 | 3.0 → 3.0 | — |
+| HWY | Doğrulama Modu | Motor sıcaklığı (°C) | 0.58 → 0.58 | 9.1 → 9.1 | — |
+| HWY | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.39 → 0.39 | 24.6 → 24.6 | — |
+| HWY | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | 4.9 → 4.9 |
+| US06 | Tahmin Modu | Motor torku (Nm) | 6.90 → 5.89 | 3.1 → 2.6 | — |
+| US06 | Tahmin Modu | Batarya akımı (A) | 6.27 → 5.81 | 2.6 → 2.5 | — |
+| US06 | Tahmin Modu | Batarya gerilimi (V) | 1.00 → 1.05 | 6.5 → 6.9 | — |
+| US06 | Tahmin Modu | SOC (%) | 0.03 → 0.05 | 0.8 → 1.5 | — |
+| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 1.17 → 0.96 | 5.7 → 4.7 | — |
+| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.59 → 0.59 | 16.8 → 16.5 | — |
+| US06 | Tahmin Modu | Döngü enerjisi (Wh) | — | — | 1.2 → -1.0 |
+| US06 | Doğrulama Modu | Batarya akımı (A) | 2.01 → 2.01 | 0.8 → 0.8 | — |
+| US06 | Doğrulama Modu | Batarya gerilimi (V) | 1.14 → 1.14 | 7.3 → 7.3 | — |
+| US06 | Doğrulama Modu | SOC (%) | 0.08 → 0.08 | 2.8 → 2.8 | — |
+| US06 | Doğrulama Modu | Motor sıcaklığı (°C) | 0.80 → 0.80 | 3.8 → 3.8 | — |
+| US06 | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.60 → 0.60 | 16.2 → 16.2 | — |
+| US06 | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | -3.9 → -3.9 |
 
 ### Çapraz doğrulama
 
@@ -346,39 +458,39 @@ Model, doğrulandığı üç döngüden kalibre edildiği için yukarıdaki hata
 
 | Dışarıda bırakılan | Mod | Sinyal | MAE | nRMSE % | Enerji farkı % |
 |---|---|---|---|---|---|
-| UDDS | Tahmin Modu | Motor torku (Nm) | 4.54 | 3.3 | — |
-| UDDS | Tahmin Modu | Batarya akımı (A) | 2.14 | 2.8 | — |
+| UDDS | Tahmin Modu | Motor torku (Nm) | 4.46 | 3.2 | — |
+| UDDS | Tahmin Modu | Batarya akımı (A) | 2.15 | 2.8 | — |
 | UDDS | Tahmin Modu | Batarya gerilimi (V) | 0.45 | 9.5 | — |
 | UDDS | Tahmin Modu | SOC (%) | 0.03 | 1.7 | — |
-| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 1.62 | 12.5 | — |
-| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 1.27 | 29.4 | — |
-| UDDS | Tahmin Modu | Döngü enerjisi (Wh) | — | — | -1.4 |
+| UDDS | Tahmin Modu | Motor sıcaklığı (°C) | 1.71 | 13.2 | — |
+| UDDS | Tahmin Modu | Inverter sıcaklığı (°C) | 1.29 | 29.8 | — |
+| UDDS | Tahmin Modu | Döngü enerjisi (Wh) | — | — | -1.7 |
 | UDDS | Doğrulama Modu | Batarya akımı (A) | 0.60 | 0.6 | — |
 | UDDS | Doğrulama Modu | Batarya gerilimi (V) | 0.52 | 10.3 | — |
 | UDDS | Doğrulama Modu | SOC (%) | 0.08 | 3.8 | — |
 | UDDS | Doğrulama Modu | Motor sıcaklığı (°C) | 1.05 | 7.9 | — |
 | UDDS | Doğrulama Modu | Inverter sıcaklığı (°C) | 1.13 | 26.8 | — |
 | UDDS | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | 1.2 |
-| HWY | Tahmin Modu | Motor torku (Nm) | 1.61 | 1.4 | — |
-| HWY | Tahmin Modu | Batarya akımı (A) | 2.32 | 1.9 | — |
-| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.17 | 2.4 | — |
-| HWY | Tahmin Modu | SOC (%) | 0.09 | 3.2 | — |
+| HWY | Tahmin Modu | Motor torku (Nm) | 1.52 | 1.3 | — |
+| HWY | Tahmin Modu | Batarya akımı (A) | 2.26 | 1.8 | — |
+| HWY | Tahmin Modu | Batarya gerilimi (V) | 0.17 | 2.3 | — |
+| HWY | Tahmin Modu | SOC (%) | 0.08 | 3.0 | — |
 | HWY | Tahmin Modu | Motor sıcaklığı (°C) | 0.59 | 9.3 | — |
 | HWY | Tahmin Modu | Inverter sıcaklığı (°C) | 0.39 | 24.6 | — |
-| HWY | Tahmin Modu | Döngü enerjisi (Wh) | — | — | 5.5 |
+| HWY | Tahmin Modu | Döngü enerjisi (Wh) | — | — | 4.8 |
 | HWY | Doğrulama Modu | Batarya akımı (A) | 1.39 | 1.0 | — |
 | HWY | Doğrulama Modu | Batarya gerilimi (V) | 0.15 | 2.0 | — |
 | HWY | Doğrulama Modu | SOC (%) | 0.09 | 3.0 | — |
 | HWY | Doğrulama Modu | Motor sıcaklığı (°C) | 0.58 | 9.1 | — |
 | HWY | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.39 | 24.6 | — |
 | HWY | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | 4.9 |
-| US06 | Tahmin Modu | Motor torku (Nm) | 6.90 | 3.1 | — |
-| US06 | Tahmin Modu | Batarya akımı (A) | 6.27 | 2.6 | — |
-| US06 | Tahmin Modu | Batarya gerilimi (V) | 1.00 | 6.5 | — |
-| US06 | Tahmin Modu | SOC (%) | 0.03 | 0.8 | — |
-| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 1.17 | 5.7 | — |
-| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.59 | 16.8 | — |
-| US06 | Tahmin Modu | Döngü enerjisi (Wh) | — | — | 1.2 |
+| US06 | Tahmin Modu | Motor torku (Nm) | 5.89 | 2.6 | — |
+| US06 | Tahmin Modu | Batarya akımı (A) | 5.81 | 2.5 | — |
+| US06 | Tahmin Modu | Batarya gerilimi (V) | 1.05 | 6.9 | — |
+| US06 | Tahmin Modu | SOC (%) | 0.05 | 1.5 | — |
+| US06 | Tahmin Modu | Motor sıcaklığı (°C) | 0.96 | 4.7 | — |
+| US06 | Tahmin Modu | Inverter sıcaklığı (°C) | 0.59 | 16.5 | — |
+| US06 | Tahmin Modu | Döngü enerjisi (Wh) | — | — | -1.0 |
 | US06 | Doğrulama Modu | Batarya akımı (A) | 2.01 | 0.8 | — |
 | US06 | Doğrulama Modu | Batarya gerilimi (V) | 1.14 | 7.3 | — |
 | US06 | Doğrulama Modu | SOC (%) | 0.08 | 2.8 | — |
@@ -386,17 +498,17 @@ Model, doğrulandığı üç döngüden kalibre edildiği için yukarıdaki hata
 | US06 | Doğrulama Modu | Inverter sıcaklığı (°C) | 0.60 | 16.2 | — |
 | US06 | Doğrulama Modu | Döngü enerjisi (Wh) | — | — | -3.9 |
 
-Dışarıda bırakılan döngüde enerji hatası **−3,9 % ile +5,5 %** arasına, motor sıcaklığı hatası en çok 1,6 °C'ye, gerilim hatası en çok 1,1 V'a çıkıyor. Yani tablodaki hataların bir kısmı aynı veriye uydurmadan geliyor; model görmediği döngüde biraz daha kötü ama aynı mertebede.
+Dışarıda bırakılan döngüde enerji hatası **−3,9 % ile +4,9 %** arasına, motor sıcaklığı hatası en çok 1,7 °C'ye, gerilim hatası en çok 1,1 V'a çıkıyor. Sıcaklık hatasının büyüdüğü yer UDDS'nin dışarıda bırakıldığı satırlar: HWY ve US06'da soğutma suyu neredeyse hiç ısınmadığı için su devresinin ısı kapasitesi o iki döngüden belirlenemiyor. Yani tablodaki hataların bir kısmı aynı veriye uydurmadan geliyor; model görmediği döngüde biraz daha kötü ama aynı mertebede.
 
 ### Yayımlanmış değerlerle çapraz kontrol
 
-Bunlar kalibrasyonda kullanılmadı:
+Bunlar kalibrasyonda kullanılmadı (sayılar ve farklar `npm run report` çıktısıdır):
 
 | Ölçü | Simülasyon (stok) | Yayımlanan | Not |
 |---|---|---|---|
-| 0-100 km/h | 7,43 s | 6,9–7,3 s | Simülasyon en iyi yayımlanan değerden %8, en kötüsünden %2 yavaş. Lastik tutuşu (μ = 0,90) varsayımdır. |
+| 0-100 km/h | 7,43 s | 6,9–7,3 s | Simülasyon en iyi yayımlanan değerden %7,6, en kötüsünden %1,7 yavaş. Lastik tutuşu (μ = 0,90) varsayımdır. |
 | Maksimum hız | 157 km/h | 157 km/h | Hız sınırlayıcı yayımlanan değerden alındığı için bağımsız bir kontrol değildir. |
-| Menzil (EPA etiketi benzeri) | 325 km | 346 km (SV/SL Plus), 364 km (S Plus) | %6–11 düşük. Bu veri setindeki ölçülen tüketim EPA sertifika değerlerinden yüksek; model bu veriyle tutarlıdır. |
+| Menzil (EPA etiketi benzeri) | 332 km | 346 km (SV/SL Plus), 364 km (S Plus) | %4,1–8,8 düşük. Bu veri setindeki ölçülen tüketim EPA sertifika değerlerinden yüksek; model bu veriyle tutarlıdır. |
 
 ## Modifiye sonuçları ne kadar güvenilir?
 
@@ -413,24 +525,26 @@ Koşullar: ortam 25 °C, başlangıç SOC %90. "Tekerlek gücü/torku" güç akt
 
 | Paket | 0-100 (s) | Maks. hız (km/h) | Tekerlek gücü (kW) | Tekerlek torku (Nm) | Menzil EPA-benzeri (km) | 120 km/h menzil (km) | Tepe akım | Darboğaz | 0-100: 1. → 20. tekrar (s) | Tekrarlı test tepe sargı / inverter T_j / batarya (°C) | Tur: 1. → 12. (s) | Kütle (kg) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Stok | 7.43 | 157 | 155 | 2684 | 325 | 288 | 459 (2.6C) | Yazılım (güç sınırı) | 7.42 → 7.91 | 160 / 87 / 32.2 | 87.04 → 89.40 | 1806 |
-| Yalnız motor (en üst) | 7.53 | 157 | 155 | 2653 | 317 | 284 | 459 (2.6C) | Yazılım (güç sınırı) | 7.53 → 7.53 | 77 / 93 / 32.2 | 86.91 → 87.25 | 1831 |
-| Motor + batarya + yazılım | 7.11 | 263 | 214 | 2653 | 415 | 375 | 617 (2.7C) | Inverter (faz akımı) | 7.11 → 7.12 | 84 / 96 / 31.2 | 84.83 → 86.09 | 1901 |
-| Tam güç zinciri | 6.04 | 263 | 338 | 4263 | 397 | 364 | 902 (3.9C) | Inverter (faz akımı) | 6.04 → 6.04 | 83 / 75 / 31.4 | 78.51 → 80.66 | 1928 |
-| Hafif + aerodinamik (menzil) | 7.32 | 157 | 155 | 2684 | 345 | 314 | 459 (2.6C) | Yazılım (güç sınırı) | 7.32 → 7.32 | 151 / 84 / 32.0 | 86.62 → 88.60 | 1724 |
-| Pist paketi | 5.23 | 227 | 257 | 3553 | 213 | 178 | 732 (5.8C) | Motor (güç/gerilim sınırı) | 5.23 → 5.23 | 100 / 77 / 32.6 | 73.70 → 74.38 | 1556 |
+| Stok | 7.43 | 157 | 155 | 2684 | 332 | 288 | 459 (2.6C) | Yazılım (güç sınırı) | 7.42 → 8.14 | 161 / 87 / 32.2 | 87.04 → 89.40 | 1806 |
+| Yalnız motor (en üst) | 7.53 | 157 | 155 | 2653 | 324 | 284 | 459 (2.6C) | Yazılım (güç sınırı) | 7.53 → 7.53 | 79 / 98 / 32.2 | 86.91 → 87.25 | 1831 |
+| Motor + batarya + yazılım | 7.11 | 263 | 214 | 2653 | 424 | 375 | 617 (2.7C) | Inverter (faz akımı) | 7.11 → 7.12 | 86 / 102 / 31.2 | 84.83 → 86.09 | 1901 |
+| Tam güç zinciri | 6.04 | 263 | 338 | 4263 | 405 | 364 | 902 (3.9C) | Inverter (faz akımı) | 6.04 → 6.04 | 85 / 75 / 31.4 | 78.51 → 80.66 | 1928 |
+| Hafif + aerodinamik (menzil) | 7.32 | 157 | 155 | 2684 | 353 | 314 | 459 (2.6C) | Yazılım (güç sınırı) | 7.32 → 7.33 | 153 / 84 / 32.0 | 86.62 → 88.60 | 1724 |
+| Pist paketi | 5.23 | 227 | 257 | 3553 | 216 | 178 | 732 (5.8C) | Motor (güç/gerilim sınırı) | 5.23 → 5.23 | 102 / 77 / 32.6 | 73.70 → 74.38 | 1556 |
 
-- **Stok:** darboğaz yazılım güç sınırı (160 kW motor mili → 155 kW tekerlek). 74 km/h'e kadar lastik çekişi sınırlar. 19. hızlanmada ve pistte 6. turda motor sargısı ısınıp güç düşürür.
+- **Stok:** darboğaz yazılım güç sınırı (160 kW motor mili → 155 kW tekerlek). 74 km/h'e kadar lastik çekişi sınırlar. 18. hızlanmada ve pistte 6. turda motor sargısı ısınıp güç düşürür.
 - **Yalnız motor (en üst kademe):** tekere giden güç değişmez (155 kW); darboğaz yazılım güç sınırında kalır, sıradaki halkalar inverter (158 kW) ve batarya akımıdır (168 kW). +25 kg yüzünden 0-100 0,10 s kötüleşir. Büyük motor daha serin çalıştığı için ısıl güç düşürme ortadan kalkar.
 - **Motor + batarya + yazılım:** güç 214 kW'a çıkar ve darboğaz stok invertere (faz akımı) geçer. 96 km/h'e kadar çekiş sınırlı olduğundan 0-100 yalnız 0,32 s iyileşir.
 - **Tam güç zinciri** (ayrıca yüksek akımlı SiC inverter, soğutma, UHP lastik, LSD): 338 kW; 0-100 6,04 s. 116 km/h'e kadar güç yere aktarılamaz (önden çekiş).
-- **Hafif + aerodinamik:** menzil 325 → 345 km (+%6), 120 km/h menzili 288 → 314 km (+%9). Aerodinamik otoyolda, hafifletme şehirde ve hızlanmada daha çok kazandırır.
-- **Pist paketi:** tur zamanı 87,0 → 73,7 s; ancak menzil 325 → 213 km (−%35, kritik uyarı).
+- **Hafif + aerodinamik:** menzil 332 → 353 km (+%6), 120 km/h menzili 288 → 314 km (+%9). Aerodinamik otoyolda, hafifletme şehirde ve hızlanmada daha çok kazandırır.
+- **Pist paketi:** tur zamanı 87,0 → 73,7 s; ancak menzil 332 → 216 km (−%35, kritik uyarı).
 
 ## Bilinen sınırlamalar
 
-- **Menzil mutlak değeri.** Bu veri setinde ölçülen tüketim (UDDS 128, HWY 137 Wh/km) EPA sertifika değerlerinden yüksek; simülasyonun "EPA etiketi benzeri" menzili resmi etiketten %6–11 düşük çıkıyor. Klima, ısıtma, soğuk hava ve şarj kayıpları modellenmez.
+- **Menzil mutlak değeri.** Bu veri setinde ölçülen tüketim (UDDS 128, HWY 137 Wh/km) EPA sertifika değerlerinden yüksek; simülasyonun "EPA etiketi benzeri" menzili resmi etiketten %4,1–8,8 düşük çıkıyor. Klima, ısıtma, soğuk hava ve şarj kayıpları modellenmez.
 - **Kalibrasyon ve doğrulama aynı veri.** Çapraz doğrulama bunu kısmen ölçer; ama yalnız üç döngü ve tek araç var.
+- **Batarya doluyken şarj sınırı yok.** UDDS'de batarya SOC %95,3 ve üstündeyken frenleme akımı batarya yönetimince sınırlanıyor (sınıra dayanmış örneklerde ortalama 27,6 A; döngünün en büyük şarj akımı 36,2 A, oysa US06'da 104,3 A görülüyor); model bu sınırı içermez, bu yüzden UDDS tahmin modunda geri kazanılan enerjiyi fazla bulur (enerji farkı −5,9 %). Sınır yalnız bu döngüde görüldüğü için veriden güvenilir biçimde kurulamıyor ve çapraz doğrulamayla sınanamıyor. Uygulamadaki senaryolar SOC %90'dan başladığı için bu bölgeye girmez; "Kendi Sürüşüm"de %95 üstü başlangıçta frenleme kazancı iyimser olabilir.
+- **Klasik MAPE akım ve torkta büyük kalır.** Ölçümün sıfıra çok yakın olduğu anlar (duruş, 1 s örneklemenin kenarları, frenlemede sıfır geçişi) yüzde hatayı şişirir; bu bir model hatası değildir ve modeli düzeltmek onu küçültmeyebilir (hata analizi turunda bazı satırlarda büyüdü). Eşikli MAPE, MAE ve nRMSE birlikte okunmalıdır.
 - **Motor kaybının bakır/demir paylaşımı** veriden kesin ayrılamıyor (tork ve güç terimleri eşdoğrusal). Sargı ısınma hızı ısıl kalibrasyonla sabitlendiği için sıcaklık tahmini bu belirsizlikten az etkilenir; ama motor verim haritasının tam yük bölgesi belirsizdir.
 - **Inverter kaybı literatürdendir.** Veri yalnız motor + inverter toplam kaybını verir; SiC/GaN kazancı bu paylaşıma bağlıdır.
 - **Soğutma devresi parametreleri zayıf belirlenir:** veride soğutma suyu yalnız ~5 K ısınıyor; inverter sensör direnci arama sınırına dayandı. Pistteki yüksek ısı yüklerinde su sıcaklığı tahmini bu yüzden kabadır.
@@ -446,4 +560,5 @@ Koşullar: ortam 25 °C, başlangıç SOC %90. "Tekerlek gücü/torku" güç akt
 ## Geliştirme notları
 
 - Yeni bir kademe eklemek için `src/vehicle/catalog.ts` içine `apply` fonksiyonu ve `source` metniyle bir giriş eklemek yeterlidir; sonuçlar, uyarılar ve 3D paneller aynı `VehicleConfig` nesnesini okuduğu için başka yerde değişiklik gerekmez. `tests/simulate-catalog.test.ts` her kademenin ya bir sonucu değiştirdiğini ya da nedeninin yazıldığını denetler.
-- Fizik parametrelerini değiştirdikten sonra `npm run calibrate`, `npm test` ve `npm run report` çalıştırın; kalibrasyon dosyası ile koddan yeniden üretilen değerlerin aynı olduğu test edilir.
+- Fizik parametrelerini değiştirdikten sonra `npm run calibrate`, `npm test`, `npm run report`, `npm run analiz` ve `npm run belge` çalıştırın; kalibrasyon dosyası, README hata tablosu ve hata analizi belgesinin koddan yeniden üretilenle aynı olduğu `npm run verify` ile denetlenir.
+- Bir model değişikliği, kalibrasyon dışında bırakılan döngüdeki performansa göre değerlendirilir ("bir döngüyü dışarıda bırak"). Yalnız kalibrasyon verisinde iyileşen değişiklik kabul edilmez. Önceki modelle karşılaştırma için `calibrate(cycles, LEGACY_CALIBRATION_OPTIONS)` kullanılabilir.

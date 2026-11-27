@@ -77,6 +77,7 @@ Dosyanın içindeki araç bilgileri (`vehicle_specs`):
 | Dingil mesafesi | 2,70 m | Nissan | Teyit edilemedi |
 | İz genişliği | 1,54 m | Nissan | Teyit edilemedi |
 | Yayımlanan 0-100 km/h | 6,9–7,3 s | ev-database.org (6,9), arenaev.com (7,3) | İnternetten teyit edildi; yalnız çapraz kontrol için kullanılır |
+| Yayımlanan EPA menzili | 346–364 km | EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, S Plus 226 mi) | Önceki README'den koda taşındı; bu turda yeniden teyit edilmedi. Yalnız çapraz kontrol için kullanılır |
 
 ### 1.3 Ölçümden hesaplanan değerler (VERİ)
 
@@ -99,7 +100,8 @@ Bu değerler `npm run calibrate` ile ölçüm dosyasından çıkarılır ve `src
 | Yuvarlanma direnci katsayısı Crr | 0,00889 | Aynı regresyonun sabit terimi | aynı |
 | Hıza bağlı direnç c1 | 1,99 N/(m/s) | Aynı regresyonun hız terimi | aynı |
 | Serbest uydurulan Cd·A (yalnız karşılaştırma) | 0,620 m² | Aynı regresyona v² terimi eklenerek | yayımlanan 0,637 m² |
-| Rejenerasyon payı | 87,3 % | Frenleme örneklerinde motor torku / gereken tork | — |
+| Rejenerasyon payı | 94,1 % | Frenleme örneklerinde motor torku / gereken tork; batarya şarj sınırına dayanmış 42 örnek dışarıda | — |
+| Rejenerasyon düşük hız sönüm hızı | 0,25 m/s | Izgara taraması (0,25, 0,50, 0,75, 1,00, 1,25, 1,50, 2,00, 2,50, 3,00 m/s); 15 km/h altındaki 124 frenleme örneği | tork RMSE 15,9 Nm (2 m/s'de 21,7 Nm) |
 | Rejenerasyon güç tavanı | 42,8 kW | Veride görülen en büyük değer | — |
 | Rejenerasyon tork tavanı | 191 Nm | Veride görülen en büyük değer | — |
 | Sargı ısı kapasitesi C_w | 2.354 J/K | Isıl ağ uydurması (desen araması) | sıcaklık RMSE 0,66 °C |
@@ -411,7 +413,6 @@ Her kademe için stok araca göre **değişen bütün değerler** aşağıdadır
 | BMS akım oranı (× hücre tepe akımı) | 0,8500 | 1,15 |
 | Hız sınırlayıcı | 157 km/h | yok km/h |
 | Isıl eşik gecikmesi | 0 °C | 10 °C |
-| Rejenerasyon payı | 0,8733 | 0,9000 |
 | Rejenerasyon güç tavanı | 42,8 kW | 80 kW |
 
 #### Soğutma
@@ -892,7 +893,8 @@ Tekerlek gücü = F_teker·v ;  tekerlek torku = F_teker·r
 İvme (merkezi fark):  a_i = (v_{i+1} − v_{i−1}) / (t_{i+1} − t_{i−1})
 Tahmin Modu:    F = m_etkin·a + F_yol(v)
                 F ≥ 0 → T = F·r/(G·η)   (sınırlar içinde)
-                F < 0 → T = −min( pay·|F|·r·η/G , rejenerasyon sınırları )
+                F < 0 → T = −min( pay·|F|·r·η/G , rejenerasyon sınırları ) · min(1, v / v_s)
+                v_s = düşük hız sönüm hızı (stokta 0,25 m/s, veriden; bkz. 2.18 adım 6)
 Doğrulama Modu: T = ölçülen motor torku
 Sonra 2.9'daki güç bütçesinden akım ve gerilim; 2.1 ve 2.4 ile SOC ve sıcaklıklar ilerletilir.
 Döngü enerjisi = ∫ V·I dt (yamuk kuralı);  tüketim = enerji / mesafe
@@ -968,9 +970,12 @@ Düzey: tepe oranı > 1 → sınır dışı;  > 0,9 → yüksek;  > 0,6 → orta
 MAE   = ortalama( |sim − ölçüm| )
 RMSE  = √ ortalama( (sim − ölçüm)² )
 MAPE  = ortalama( |sim − ölçüm| / |ölçüm| ) · 100          klasik yüzde hata; ölçüm ≈ 0 iken şişer
+MAPE_e = aynı ortalama, yalnız |ölçüm| > e·(maks − min)     eşikli yüzde hata, e = %5
 wMAPE = Σ|sim − ölçüm| / Σ|ölçüm| · 100                    ölçüm ≈ 0 örnekleri şişirmez
 nRMSE = RMSE / ( maks(ölçüm) − min(ölçüm) ) · 100           ölçüm aralığına göre; sıfıra duyarsız
 ```
+
+Eşik neden aralığın %5'i: örnekler |ölçüm|/aralık oranına göre gruplanınca örnek başına yüzde hata bu eşiğin altında 1/|ölçüm| gibi patlar, üstünde ise aşağı yukarı sabit kalır. Sayılarla gerekçe ve hangi örneklerin klasik MAPE'yi şişirdiği: [HATA-ANALIZI.md](HATA-ANALIZI.md) (`npm run analiz`).
 
 ### 2.18 Kalibrasyon formülleri — `src/validation/calibrate.ts`
 
@@ -983,8 +988,12 @@ nRMSE = RMSE / ( maks(ölçüm) − min(ölçüm) ) · 100           ölçüm ar
                    (negatif olmayan en küçük kareler)
 5) Yol yükü:       T·G·η/r − ½ρCdA·v² = m_etkin·a + F0 + c1·v          (yalnız T > 1 Nm, v > 1 m/s)
                    dönen kütle = m_etkin − m_test ;  Crr = F0/(m·g)
-6) Rejenerasyon:   pay = Σ(x·y)/Σ(x²),  x = |F_talep|·r·η/G,  y = −T      (frenleme örnekleri)
+6) Rejenerasyon:   pay = Σ(x·y)/Σ(x²),  x = |F_talep|·r·η/G,  y = −T      (frenleme örnekleri, v > 3 m/s)
+                   şarj sınırına dayanmış örnekler dışarıda: |I_i − I_{i±1}| ≤ 1 A, I ≤ −5 A ve
+                   |T_{i+1} − T_{i−1}| > 0,1·|T_i|  (akım sabitken tork değişiyor → BMS sınırı)
                    güç ve tork tavanı = veride görülen en büyük değer
+                   sönüm hızı v_s: {0,25; 0,50; 0,75; 1,00; 1,25; 1,50; 2,00; 2,50; 3,00} m/s ızgarasında, 0,05 m/s < v < 15 km/h
+                   frenleme örneklerinde ölçülen ile −min(pay·|F|·r·η/G, tavanlar)·min(1, v/v_s) arasındaki RMSE en küçük olan
 7) Isıl ağ:        ölçülen torkla sürülen 2.4 modelinin motor ve inverter sıcaklığı RMSE'sini
                    en aza indiren 8 parametre (sabit başlangıçlı desen araması)
 ```
