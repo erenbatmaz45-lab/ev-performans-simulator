@@ -13,6 +13,7 @@ import { ACCEL_DT } from '../src/physics/acceleration';
 import { FRONT_BRAKE_SHARE } from '../src/physics/brakes';
 import { AIR_DENSITY, COPPER_TEMP_COEFF, G_ACCEL } from '../src/physics/constants';
 import { MAPE_THRESHOLD_FRACTION } from '../src/physics/metrics';
+import { CHARGE_LIMIT_MIN_SHARE } from '../src/validation/calibrate';
 import { DRIVE_LIMITS, TRANSITION_ACCEL, TRANSITION_DECEL, TRANSITION_LABELS, type Transition } from '../src/physics/drive';
 import { DEFAULT_REPS } from '../src/physics/endurance';
 import { PF_TIMES_EFF } from '../src/physics/inverter';
@@ -157,7 +158,7 @@ const SPEC_INFO: Record<keyof typeof LEAF_SPECS, [string, string, string, string
   wheelbaseM: ['Dingil mesafesi', `${num(LEAF_SPECS.wheelbaseM, 2)} m`, 'Nissan', 'Teyit edilemedi'],
   trackWidthM: ['İz genişliği', `${num(LEAF_SPECS.trackWidthM, 2)} m`, 'Nissan', 'Teyit edilemedi'],
   published0to100S: ['Yayımlanan 0-100 km/h', `${num(LEAF_SPECS.published0to100S[0], 1)}–${num(LEAF_SPECS.published0to100S[1], 1)} s`, 'ev-database.org (6,9), arenaev.com (7,3)', 'İnternetten teyit edildi; yalnız çapraz kontrol için kullanılır'],
-  publishedEpaRangeKm: ['Yayımlanan EPA menzili', `${LEAF_SPECS.publishedEpaRangeKm[0]}–${LEAF_SPECS.publishedEpaRangeKm[1]} km`, 'EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, S Plus 226 mi)', 'Önceki README\'den koda taşındı; bu turda yeniden teyit edilmedi. Yalnız çapraz kontrol için kullanılır'],
+  publishedEpaRangeKm: ['Yayımlanan EPA menzili', `${LEAF_SPECS.publishedEpaRangeKm[0]}–${LEAF_SPECS.publishedEpaRangeKm[1]} km`, 'EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, araç no 41277; S Plus 226 mi, araç no 41276)', 'İnternetten teyit edildi (2026-11-30, fueleconomy.gov "Total Range"); yalnız çapraz kontrol için kullanılır'],
 };
 table(
   ['Değer', 'Sayı', 'Kaynak', 'Teyit'],
@@ -187,6 +188,12 @@ table(
     ['Rejenerasyon payı', `${num(cal.regen.share * 100, 1)} %`, `Frenleme örneklerinde motor torku / gereken tork; batarya şarj sınırına dayanmış ${cal.regen.chargeLimitedExcluded} örnek dışarıda`, '—'],
     ['Rejenerasyon düşük hız sönüm hızı', `${num(cal.regen.fadeSpeedMps, 2)} m/s`, `Izgara taraması (${cal.regen.fadeScan.map((x) => num(x.speedMps, 2)).join(', ')} m/s); 15 km/h altındaki ${cal.regen.fadeSamples} frenleme örneği`, `tork RMSE ${num(cal.regen.fadeScan.find((x) => x.speedMps === cal.regen.fadeSpeedMps)!.rmseNm, 1)} Nm (2 m/s'de ${num(cal.regen.fadeScan.find((x) => x.speedMps === 2)!.rmseNm, 1)} Nm)`],
     ['Rejenerasyon güç tavanı', `${num(cal.regen.powerCapKw, 1)} kW`, 'Veride görülen en büyük değer', '—'],
+    [
+      'Şarj sınırının görüldüğü en düşük SOC',
+      cal.regen.chargeLimitOnsetSocPct == null ? '—' : `%${num(cal.regen.chargeLimitOnsetSocPct, 1)}`,
+      `Şarj sınırına dayanmış örneklerin şarj örneklerinin en az %${num(CHARGE_LIMIT_MIN_SHARE * 100, 0)}'i olduğu döngülerdeki en düşük SOC; modelde sınır yok, yalnız uyarı eşiği`,
+      '—',
+    ],
     ['Rejenerasyon tork tavanı', `${num(cal.regen.torqueCapNm, 0)} Nm`, 'Veride görülen en büyük değer', '—'],
     ['Sargı ısı kapasitesi C_w', `${num(cal.thermal.cWindingJPerK, 0)} J/K`, 'Isıl ağ uydurması (desen araması)', `sıcaklık RMSE ${num(cal.thermal.rmseC, 2)} °C`],
     ['Sargı–stator ısıl direnci R_ws', `${num(cal.thermal.rWindingStatorKPerW, 4)} K/W`, 'Aynı uydurma', 'aynı'],
@@ -603,6 +610,12 @@ table(
     ['Kısa dişli son hızı düşürüyor', 'maksimum hızı devir sınırı belirliyor ve stoktan düşük'],
     ['Son hız lastik hız sınıfını aşabilir', 'maksimum hız > 240 km/h'],
     ['GaN inverter deneysel', 'GaN kademesi seçili'],
+    [
+      'Batarya doluyken frenleme kazancı iyimser olabilir (bilgi; Simülasyon ve Kendi Sürüşüm)',
+      cal.regen.chargeLimitOnsetSocPct == null
+        ? 'veride şarj sınırı görülmedi; uyarı kapalı'
+        : `başlangıç şarjı > %${num(cal.regen.chargeLimitOnsetSocPct, 1)} (stok Leaf verisinde frenleme şarj akımının sınırlandığı en düşük SOC; model bu sınırı içermez)`,
+    ],
   ],
 );
 

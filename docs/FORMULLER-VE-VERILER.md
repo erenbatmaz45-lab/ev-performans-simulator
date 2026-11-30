@@ -77,7 +77,7 @@ Dosyanın içindeki araç bilgileri (`vehicle_specs`):
 | Dingil mesafesi | 2,70 m | Nissan | Teyit edilemedi |
 | İz genişliği | 1,54 m | Nissan | Teyit edilemedi |
 | Yayımlanan 0-100 km/h | 6,9–7,3 s | ev-database.org (6,9), arenaev.com (7,3) | İnternetten teyit edildi; yalnız çapraz kontrol için kullanılır |
-| Yayımlanan EPA menzili | 346–364 km | EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, S Plus 226 mi) | Önceki README'den koda taşındı; bu turda yeniden teyit edilmedi. Yalnız çapraz kontrol için kullanılır |
+| Yayımlanan EPA menzili | 346–364 km | EPA etiketi, fueleconomy.gov (SV/SL Plus 215 mi, araç no 41277; S Plus 226 mi, araç no 41276) | İnternetten teyit edildi (2026-11-30, fueleconomy.gov "Total Range"); yalnız çapraz kontrol için kullanılır |
 
 ### 1.3 Ölçümden hesaplanan değerler (VERİ)
 
@@ -103,6 +103,7 @@ Bu değerler `npm run calibrate` ile ölçüm dosyasından çıkarılır ve `src
 | Rejenerasyon payı | 94,1 % | Frenleme örneklerinde motor torku / gereken tork; batarya şarj sınırına dayanmış 42 örnek dışarıda | — |
 | Rejenerasyon düşük hız sönüm hızı | 0,25 m/s | Izgara taraması (0,25, 0,50, 0,75, 1,00, 1,25, 1,50, 2,00, 2,50, 3,00 m/s); 15 km/h altındaki 124 frenleme örneği | tork RMSE 15,9 Nm (2 m/s'de 21,7 Nm) |
 | Rejenerasyon güç tavanı | 42,8 kW | Veride görülen en büyük değer | — |
+| Şarj sınırının görüldüğü en düşük SOC | %95,3 | Şarj sınırına dayanmış örneklerin şarj örneklerinin en az %5'i olduğu döngülerdeki en düşük SOC; modelde sınır yok, yalnız uyarı eşiği | — |
 | Rejenerasyon tork tavanı | 191 Nm | Veride görülen en büyük değer | — |
 | Sargı ısı kapasitesi C_w | 2.354 J/K | Isıl ağ uydurması (desen araması) | sıcaklık RMSE 0,66 °C |
 | Sargı–stator ısıl direnci R_ws | 0,1135 K/W | Aynı uydurma | aynı |
@@ -963,6 +964,7 @@ Düzey: tepe oranı > 1 → sınır dışı;  > 0,9 → yüksek;  > 0,6 → orta
 | Kısa dişli son hızı düşürüyor | maksimum hızı devir sınırı belirliyor ve stoktan düşük |
 | Son hız lastik hız sınıfını aşabilir | maksimum hız > 240 km/h |
 | GaN inverter deneysel | GaN kademesi seçili |
+| Batarya doluyken frenleme kazancı iyimser olabilir (bilgi; Simülasyon ve Kendi Sürüşüm) | başlangıç şarjı > %95,3 (stok Leaf verisinde frenleme şarj akımının sınırlandığı en düşük SOC; model bu sınırı içermez) |
 
 ### 2.17 Hata ölçüleri — `src/physics/metrics.ts`
 

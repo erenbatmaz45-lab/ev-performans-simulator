@@ -8,6 +8,18 @@
  * çalıştırılmasıdır.
  */
 import type { CategoryId, Selection } from '../vehicle/catalog';
+import { LOCO_ROWS } from '../vehicle/garage';
+
+/**
+ * Döngü enerjisi hatasının aralığı (%), kalibrasyon dışında bırakılan döngüde (çapraz doğrulama,
+ * `npm run calibrate` üretir). Elle yazılmış bir sayı değil: kalibrasyon değişince metin de değişir.
+ */
+export function heldOutEnergyErrorRangePct(): [number, number] {
+  const d = LOCO_ROWS.filter((r) => r.signal === 'energy' && r.diffPct != null).map((r) => r.diffPct!);
+  return [Math.min(...d), Math.max(...d)];
+}
+
+const pctTr = (x: number): string => `${x < 0 ? '−' : '+'}%${Math.abs(x).toFixed(1).replace('.', ',')}`;
 
 export type ConfidenceLevel = 'yüksek' | 'orta' | 'düşük';
 
@@ -35,15 +47,17 @@ export function confidenceNotes(sel: Selection): ConfidenceNote[] {
   const roadMod = has(sel, ['aero', 'weight', 'tires', 'gear']);
   const coolingMod = has(sel, ['cooling']);
   const notes: ConfidenceNote[] = [];
+  const [eLo, eHi] = heldOutEnergyErrorRangePct();
+  const energy = `kalibrasyon dışında bırakılan döngüde enerji hatası ${pctTr(eLo)} ile ${pctTr(eHi)} arası`;
 
   notes.push({
     group: 'Menzil ve tüketim',
     level: powerMod ? 'orta' : 'yüksek',
     basis: powerMod
-      ? 'Stok model ölçümle doğrulandı (döngü enerjisi ±%3); ancak değiştirilen batarya/motor/inverterin kayıp değerleri veri sayfası sınıfı ve varsayımdır.'
+      ? `Stok model ölçümle doğrulandı (${energy}); ancak değiştirilen batarya/motor/inverterin kayıp değerleri veri sayfası sınıfı ve varsayımdır.`
       : roadMod
-        ? 'Model ölçümle doğrulandı (döngü enerjisi ±%3). Kütle, Cd·A ve yuvarlanma direnci değişiklikleri aynı doğrulanmış denklemin girdileridir; kademelerin kendi değerleri literatürden.'
-        : 'Leaf dinamometre ölçümüyle doğrulandı: üç döngüde enerji hatası ±%3 içinde.',
+        ? `Model ölçümle doğrulandı (${energy}). Kütle, Cd·A ve yuvarlanma direnci değişiklikleri aynı doğrulanmış denklemin girdileridir; kademelerin kendi değerleri literatürden.`
+        : `Leaf dinamometre ölçümüyle doğrulandı: ${energy} (Araba Testleri).`,
   });
   notes.push({
     group: '0-100, tepe güç, maksimum hız',

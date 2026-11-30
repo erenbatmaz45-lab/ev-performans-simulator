@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { confidenceNotes, overallConfidence } from '../src/analysis/confidence';
+import { confidenceNotes, heldOutEnergyErrorRangePct, overallConfidence } from '../src/analysis/confidence';
+import { buildDriveWarnings } from '../src/analysis/driveWarnings';
 import { computeEffects, diffMetrics } from '../src/analysis/effects';
-import { buildWarnings } from '../src/analysis/warnings';
+import { buildWarnings, highSocRegenWarning } from '../src/analysis/warnings';
+import { simulateDrive } from '../src/physics/drive';
 import { keyMetrics } from '../src/physics/simulate';
-import { CATALOG, presetSelection, stockSelection, type Selection } from '../src/vehicle/catalog';
-import { DEFAULT_CONDITIONS, simulateSelection, simulateStock } from '../src/vehicle/garage';
+import { chargeLimitOnsetSocPct } from '../src/validation/calibrate';
+import { loadLeafCycles } from '../src/validation/data';
+import { applySelection, CATALOG, presetSelection, stockSelection, type Selection } from '../src/vehicle/catalog';
+import { DEFAULT_CONDITIONS, LEAF_CALIBRATION, LOCO_ROWS, simulateSelection, simulateStock, STOCK_VEHICLE } from '../src/vehicle/garage';
 
 const sim = (s: Selection) => simulateSelection(s, DEFAULT_CONDITIONS);
 const codes = (s: Selection) => buildWarnings(sim(s), simulateStock()).map((w) => w.code);
@@ -88,7 +92,51 @@ describe('etki analizi', () => {
   });
 });
 
+describe('batarya doluyken frenleme uyarısı', () => {
+  const onset = LEAF_CALIBRATION.regen.chargeLimitOnsetSocPct!;
+
+  it('eşik veriden: UDDS\'de şarj sınırının görüldüğü en düşük SOC; UDDS dışarıdayken hiç görülmez', () => {
+    expect(onset).toBeGreaterThan(95);
+    expect(onset).toBeLessThan(96);
+    const cycles = loadLeafCycles();
+    expect(chargeLimitOnsetSocPct(cycles.filter((c) => c.type !== 'UDDS'))).toBeNull();
+  });
+
+  it('highSocRegenWarning: yalnız başlangıç şarjı eşiğin üstündeyse', () => {
+    expect(highSocRegenWarning(95, 95.3, '')).toBeNull();
+    expect(highSocRegenWarning(100, null, '')).toBeNull();
+    const w = highSocRegenWarning(100, 95.3, 'Etkilenen: X.')!;
+    expect(w.severity).toBe('bilgi');
+    expect(w.code).toBe('high-soc-regen');
+    expect(w.detail).toContain('%95,3');
+    expect(w.detail).toContain('Etkilenen: X.');
+  });
+
+  it('simülasyon ve kendi sürüşüm uyarıları %100 başlangıçta uyarır, %90\'da uyarmaz', () => {
+    const full = buildWarnings(simulateSelection(stockSelection(), { ambientC: 25, startSoc: 1 }), simulateStock()).map((x) => x.code);
+    expect(full).toContain('high-soc-regen');
+    expect(codes(stockSelection())).not.toContain('high-soc-regen');
+    const veh = applySelection(STOCK_VEHICLE, stockSelection());
+    const seg = [{ speedKph: 50, durationS: 60, transition: 'normal' as const }, { speedKph: 0, durationS: 5, transition: 'normal' as const }];
+    const dHigh = buildDriveWarnings(simulateDrive(veh, { ambientC: 25, startSoc: 1 }, seg), veh).map((x) => x.code);
+    const dLow = buildDriveWarnings(simulateDrive(veh, { ambientC: 25, startSoc: 0.9 }, seg), veh).map((x) => x.code);
+    expect(dHigh).toContain('high-soc-regen');
+    expect(dLow).not.toContain('high-soc-regen');
+  });
+});
+
 describe('güven düzeyi', () => {
+  it('menzil notundaki enerji hatası elle yazılmış değil, çapraz doğrulama satırlarından', () => {
+    const [lo, hi] = heldOutEnergyErrorRangePct();
+    const e = LOCO_ROWS.filter((r) => r.signal === 'energy').map((r) => r.diffPct!);
+    expect(lo).toBe(Math.min(...e));
+    expect(hi).toBe(Math.max(...e));
+    const note = confidenceNotes(stockSelection()).find((x) => x.group.startsWith('Menzil'))!.basis;
+    expect(note).not.toContain('±%3');
+    expect(note).toContain(Math.abs(lo).toFixed(1).replace('.', ','));
+    expect(note).toContain(Math.abs(hi).toFixed(1).replace('.', ','));
+  });
+
   it('stokta menzil yüksek güvenli; batarya sıcaklığı her zaman düşük', () => {
     const n = confidenceNotes(stockSelection());
     expect(n.find((x) => x.group.startsWith('Menzil'))!.level).toBe('yüksek');

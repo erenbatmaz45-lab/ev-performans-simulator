@@ -18,6 +18,8 @@
  *                         Düşük hız sönüm hızı v_s (tork, v < v_s iken v/v_s ile çarpılır): 15 km/h altındaki
  *                         frenleme örneklerinde tork RMSE'sini en aza indiren ızgara değeri. (Önceden 2 m/s
  *                         varsayılıyordu; veri rejenerasyonun ~1 m/s altına kadar sürdüğünü gösterdi.)
+ *                         Şarj sınırına dayanmış örnekler (isChargeLimitedSample) paya katılmaz; sınırın
+ *                         belirgin görüldüğü en düşük SOC yalnız uyarı eşiği olarak kaydedilir.
  *  7. Isı               : ölçülen torkla sürülen ısıl ağın motor ve inverter sıcaklığı RMSE'sini
  *                         en aza indiren 8 parametre (desen araması).
  */
@@ -238,7 +240,42 @@ export function calibrateRegen(
   const share = Math.min(1, Math.max(0, sxy / sxx));
   const fade = calibrateRegenFade(cycles, road, share, pCap, tCap);
   if (!useFade) fade.fadeSpeedMps = LEGACY_REGEN_FADE_MPS;
-  return { share, powerCapKw: pCap / 1000, torqueCapNm: tCap, chargeLimitedExcluded: excluded, ...fade };
+  return {
+    share,
+    powerCapKw: pCap / 1000,
+    torqueCapNm: tCap,
+    chargeLimitedExcluded: excluded,
+    chargeLimitOnsetSocPct: chargeLimitOnsetSocPct(cycles),
+    ...fade,
+  };
+}
+
+/** Bir döngüde şarj sınırının "belirgin" sayılması için işaretli örneklerin şarj örneklerine en az oranı. */
+export const CHARGE_LIMIT_MIN_SHARE = 0.05;
+
+/**
+ * Batarya şarj sınırının veride belirgin görüldüğü en düşük SOC (%). Yalnız işaretli örneklerin
+ * (isChargeLimitedSample) şarj örneklerinin (I ≤ −5 A) en az %5'i olduğu döngüler sayılır; böylece
+ * başka döngülerdeki tekil işaretli örnekler eşiği aşağı çekmez. Model bu sınırı içermez; bu SOC'nin
+ * üstünde başlayan simülasyonlarda frenleme kazancı iyimser olabilir (uyarı olarak gösterilir).
+ * Hiçbir döngüde belirgin değilse null.
+ */
+export function chargeLimitOnsetSocPct(cycles: LeafCycle[]): number | null {
+  let onset = Infinity;
+  for (const c of cycles) {
+    let charge = 0;
+    let flagged = 0;
+    let minSoc = Infinity;
+    for (let i = 0; i < c.t.length; i++) {
+      if (c.currentA[i] <= -5) charge++;
+      if (isChargeLimitedSample(c, i)) {
+        flagged++;
+        minSoc = Math.min(minSoc, c.socPct[i]);
+      }
+    }
+    if (charge > 0 && flagged / charge >= CHARGE_LIMIT_MIN_SHARE) onset = Math.min(onset, minSoc);
+  }
+  return Number.isFinite(onset) ? onset : null;
 }
 
 /**

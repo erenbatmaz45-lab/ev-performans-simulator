@@ -33,7 +33,11 @@ export const LEAF_SPECS = {
   trackWidthM: 1.54,
   /** Yayımlanmış 0-100 km/h: 6,9 s (ev-database) ile 7,3 s (arenaev) arasında — çapraz kontrol için. */
   published0to100S: [6.9, 7.3] as const,
-  /** EPA etiket menzili (fueleconomy.gov): SV/SL Plus 215 mi ≈ 346 km, S Plus 226 mi ≈ 364 km — yalnız çapraz kontrol için. */
+  /**
+   * EPA etiket menzili, fueleconomy.gov "Total Range": 2019 Leaf SV/SL 62 kWh (araç no 41277) 215 mi ≈ 346 km,
+   * 2019 Leaf 62 kWh / S Plus (araç no 41276) 226 mi ≈ 364 km. 2026-11-30'da kaynağından teyit edildi.
+   * Yalnız çapraz kontrol için; kalibrasyonda kullanılmaz.
+   */
   publishedEpaRangeKm: [346, 364] as const,
 } as const;
 
@@ -160,6 +164,8 @@ export interface LeafCalibration {
     torqueCapNm: number;
     /** Şarj sınırına dayandığı için (akım sabit, tork değişiyor) pay uydurmasından çıkarılan örnek sayısı. */
     chargeLimitedExcluded: number;
+    /** Şarj sınırının veride belirgin görüldüğü en düşük SOC (%); model bu sınırı içermez. Yoksa null. */
+    chargeLimitOnsetSocPct: number | null;
     /** Düşük hız sönüm hızı (m/s): ızgara taramasında frenleme torku hatasını en aza indiren değer. */
     fadeSpeedMps: number;
     /** Izgaradaki her aday için düşük hız frenleme örneklerinde tork RMSE'si (Nm) — belgelemek için. */

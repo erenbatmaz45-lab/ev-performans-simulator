@@ -36,6 +36,7 @@
       "powerCapKw": 42.80412850222748,
       "torqueCapNm": 191.342,
       "chargeLimitedExcluded": 42,
+      "chargeLimitOnsetSocPct": 95.3,
       "fadeSpeedMps": 0.25,
       "fadeScan": [
         {

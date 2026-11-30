@@ -4,7 +4,8 @@
 import type { DriveResult } from '../physics/drive';
 import { LIMITER_LABELS } from '../physics/powertrain';
 import type { Limiter, VehicleConfig } from '../physics/types';
-import type { Severity, Warning } from './warnings';
+import { LEAF_CALIBRATION } from '../vehicle/garage';
+import { highSocRegenWarning, type Severity, type Warning } from './warnings';
 
 const f0 = (x: number): string => x.toFixed(0);
 const f1 = (x: number): string => x.toFixed(1).replace('.', ',');
@@ -116,6 +117,12 @@ export function buildDriveWarnings(d: DriveResult, veh: VehicleConfig): Warning[
   if (d.batteryEmptyAtS == null && d.socEndPct < 10) {
     w.push({ severity: 'uyarı', code: 'drive-low-soc', title: 'Şarj çok düşüyor', detail: `Sürüş sonunda şarj %${f1(d.socEndPct)}.`, part: 'battery' });
   }
+  const hs = highSocRegenWarning(
+    d.socStartPct,
+    LEAF_CALIBRATION.regen.chargeLimitOnsetSocPct,
+    'Bu sürüşte frenlemede geri kazanılan enerji, tüketim ve şarj sonu biraz iyimser olabilir.',
+  );
+  if (hs) w.push(hs);
   const order: Record<Severity, number> = { kritik: 0, uyarı: 1, bilgi: 2 };
   return w.sort((a, b) => order[a.severity] - order[b.severity]);
 }

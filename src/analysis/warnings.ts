@@ -3,7 +3,9 @@
  * Bütün uyarılar tek `FullResult` nesnesinden türetilir (ayrı hesap yapılmaz).
  */
 import { LIMITER_LABELS } from '../physics/powertrain';
+import { RANGE_CYCLE_SOC } from '../physics/range';
 import type { FullResult } from '../physics/simulate';
+import { LEAF_CALIBRATION } from '../vehicle/garage';
 
 export type Severity = 'bilgi' | 'uyarı' | 'kritik';
 
@@ -23,6 +25,25 @@ const f2 = (x: number): string => x.toFixed(2).replace('.', ',');
 /** Menzil düşüşü eşikleri (stoka göre). */
 export const RANGE_WARN_DROP = 0.1;
 export const RANGE_CRITICAL_DROP = 0.25;
+
+/**
+ * Batarya neredeyse doluyken başlayan simülasyon: stok Leaf verisinde bu SOC'nin üstünde frenleme
+ * şarj akımı BMS tarafından sınırlanıyor (kalibrasyon: `chargeLimitOnsetSocPct`), model ise bu
+ * sınırı içermiyor. O yüzden frenlemede geri kazanılan enerji iyimser olabilir.
+ * @param startSocPct başlangıç şarjı (%)
+ * @param onsetPct    sınırın veride görüldüğü en düşük SOC (%); null → uyarı yok
+ * @param affected    etkilenen sonuçların kısa listesi (ekrana göre değişir)
+ */
+export function highSocRegenWarning(startSocPct: number, onsetPct: number | null, affected: string): Warning | null {
+  if (onsetPct == null || startSocPct <= onsetPct) return null;
+  return {
+    severity: 'bilgi',
+    code: 'high-soc-regen',
+    title: 'Batarya doluyken frenleme kazancı iyimser olabilir',
+    detail: `Başlangıç şarjı %${f0(startSocPct)}. Stok Leaf ölçümünde batarya %${f1(onsetPct)} ve üstündeyken frenlemede şarj akımı batarya yönetimince sınırlanıyor; model bu sınırı içermez. ${affected}`,
+    part: 'battery',
+  };
+}
 
 export function buildWarnings(r: FullResult, stock: FullResult): Warning[] {
   const w: Warning[] = [];
@@ -235,6 +256,13 @@ export function buildWarnings(r: FullResult, stock: FullResult): Warning[] {
       part: 'inverter',
     });
   }
+
+  const hs = highSocRegenWarning(
+    r.conditions.startSoc * 100,
+    LEAF_CALIBRATION.regen.chargeLimitOnsetSocPct,
+    `Frenleme içeren sonuçlar (tekrarlı hızlanma, pist) biraz iyimser olabilir. Menzil hesabı %${f0(RANGE_CYCLE_SOC * 100)} şarjla yapıldığı için etkilenmez.`,
+  );
+  if (hs) w.push(hs);
 
   const order: Record<Severity, number> = { kritik: 0, uyarı: 1, bilgi: 2 };
   return w.sort((a, b) => order[a.severity] - order[b.severity]);
