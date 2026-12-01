@@ -791,9 +791,24 @@ details.warn p {
 }
 
 /* ---------------------------------------------------------------- 3D görünüm */
+/*
+ * Panel dikey bir sütundur: üst çubuk · araç alanı · oynatma çubuğu · parça çipleri.
+ * Panelin toplam yüksekliği ekran yüksekliğine bağlıdır (yapışkan üst başlık + boşluk = 76 px,
+ * soldaki modifiye paneliyle aynı bütçe); çubuklar doğal yüksekliklerini alır, araç alanı
+ * kalanı doldurur. Ekran dikeyde daralınca küçülen araç alanıdır; çubuklar her zaman onun
+ * altında ve görünür kalır. Araç alanı en az --scene-min kadar kalır: çubuklar birkaç satıra
+ * indiğinde ya da ekran çok kısa olduğunda panel uzar ve sayfa kayar (hiçbir şey üst üste binmez).
+ */
 .viewer {
+  --viewer-min: 440px;
+  --viewer-max: 720px;
+  --scene-min: 240px;
   padding: 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: clamp(var(--viewer-min), calc(100vh - 76px), var(--viewer-max));
+  min-height: clamp(var(--viewer-min), calc(100dvh - 76px), var(--viewer-max));
 }
 
 .viewer-bar {
@@ -803,6 +818,7 @@ details.warn p {
   flex-wrap: wrap;
   padding: 10px 12px;
   border-bottom: 1px solid var(--border);
+  flex: none;
 }
 
 .viewer-bar h3 {
@@ -812,8 +828,10 @@ details.warn p {
 .viewer-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  /* Dizüstü ekranlarda araç alanı + üst/alt çubuklar tek ekrana sığsın. */
-  height: clamp(340px, calc(100vh - 250px), 560px);
+  /* Tek satır, tam olarak kalan yükseklik: içerik (kanvasın piksel boyutu, parça paneli) satırı uzatamaz. */
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: var(--scene-min);
 }
 
 .viewer-bar .hint {
@@ -824,10 +842,19 @@ details.warn p {
 .scene-canvas {
   position: relative;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: radial-gradient(ellipse at 50% 35%, #1b2634 0%, #0b1016 78%);
 }
 
+/*
+ * Kanvas mutlak konumlu: çizim tamponunun piksel boyutu (renderer.setSize) yerleşimi etkilemez.
+ * Aksi hâlde kanvas, eski boyutuyla ızgara satırını açık tutar; ekran küçülünce küçülemez ve
+ * alttaki oynatma çubuğuyla parça çiplerinin üstüne biner.
+ */
 #scene {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
   display: block;
@@ -943,6 +970,9 @@ details.warn p {
 
 .part-info {
   overflow: auto;
+  min-height: 0;
+  /* İçeriğin uzunluğu paneli uzatmasın; uzun içerik kendi içinde kayar. */
+  contain: size;
   background: #10161e;
   border-left: 1px solid var(--border);
   padding: 10px 12px;
@@ -1003,6 +1033,7 @@ details.warn p {
   padding: 8px 12px;
   border-top: 1px solid var(--border);
   flex-wrap: wrap;
+  flex: none;
 }
 
 .playbar input[type='range'] {
@@ -1016,7 +1047,7 @@ details.warn p {
 
 #p-label {
   font-size: 12px;
-  min-width: 300px;
+  min-width: min(300px, 100%);
 }
 
 .part-chips {
@@ -1026,6 +1057,7 @@ details.warn p {
   gap: 5px;
   padding: 8px 12px;
   border-top: 1px solid var(--border);
+  flex: none;
 }
 
 .part-chip {
@@ -1048,18 +1080,29 @@ details.warn p {
   color: var(--bad);
 }
 
+/*
+ * Dar ekranda parça paneli araç alanının altına iner; panel yüksekliği içeriğe göre olur.
+ * Araç alanı yine ekran yüksekliğiyle küçülür (çubuklar ve parça paneli için yer bırakarak).
+ */
 @media (max-width: 1100px) {
+  .viewer {
+    min-height: 0;
+  }
   .viewer-body {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
+    grid-template-rows: auto auto;
+    flex: none;
+    min-height: 0;
   }
   .scene-canvas {
-    height: 420px;
+    height: clamp(240px, calc(100vh - 260px), 420px);
+    height: clamp(240px, calc(100dvh - 260px), 420px);
   }
   .part-info {
     border-left: 0;
     border-top: 1px solid var(--border);
     max-height: 360px;
+    contain: none;
   }
 }
 

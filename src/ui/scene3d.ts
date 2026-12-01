@@ -755,6 +755,8 @@ export class Scene3D {
     const w = parent.clientWidth;
     const h = parent.clientHeight;
     if (w === 0 || h === 0) return;
+    // Tarayıcı yakınlaştırması ya da başka ekrana geçiş piksel oranını değiştirebilir; çizim tamponu keskin kalsın.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(w, h, false);
     this.labelRenderer.setSize(w, h);
     this.camera.aspect = w / h;
