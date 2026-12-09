@@ -200,8 +200,18 @@ function render(): void {
   if (tab === 'drive') renderDrive(byId('view-drive'));
 }
 
+/** Adres çubuğundaki sekme adları: bir sekmeye doğrudan link verilebilsin (ör. …/#araba-testleri). */
+const TAB_HASH: Record<TabId, string> = { sim: 'simulasyon', drive: 'kendi-surusum', compare: 'paket-karsilastirma', tests: 'araba-testleri' };
+
+function tabFromHash(): TabId | null {
+  const h = decodeURIComponent(location.hash.replace(/^#/, ''));
+  return (Object.keys(TAB_HASH) as TabId[]).find((k) => TAB_HASH[k] === h) ?? null;
+}
+
 function showTab(next: TabId): void {
   tab = next;
+  const hash = next === 'sim' ? '' : `#${TAB_HASH[next]}`;
+  if (location.hash !== hash) history.replaceState(null, '', hash || location.pathname + location.search);
   document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === next));
   for (const id of ['sim', 'drive', 'compare', 'tests'] as const) byId(`view-${id}`).classList.toggle('active', id === next);
   scene.setActive(next === 'sim');
@@ -215,6 +225,10 @@ function showTab(next: TabId): void {
 }
 
 document.querySelectorAll<HTMLButtonElement>('.tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab as TabId)));
+window.addEventListener('hashchange', () => {
+  const t = tabFromHash();
+  if (t && t !== tab) showTab(t);
+});
 
 // --- Kalıcı performans: tekrarlı hızlanma / pist
 byId('sustain-toggle')
@@ -300,6 +314,10 @@ setDrivePlayHandler((d, title) => {
 subscribe(render);
 render();
 selectPart(isPart(state.selectedPart ?? '') ? (state.selectedPart as PartId) : null);
+{
+  const initial = tabFromHash();
+  if (initial && initial !== 'sim') showTab(initial);
+}
 
 // Tarayıcı konsolundan inceleme ve otomatik denemeler için (yalnız okuma amaçlı).
 declare global {

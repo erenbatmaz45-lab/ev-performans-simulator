@@ -1,10 +1,31 @@
 # EV Performans Modifiye Simülatörü
 
-Elektrikli bir araca yapılacak performans modifiyesinin sonucunu, modifiye araca yapılmadan **önce** hesaplayan, tarayıcıda çalışan bir simülasyon. Taban araç 2019 Nissan Leaf e+ (62 kWh); stok model Argonne National Laboratory dinamometre verisiyle karşılaştırılarak doğrulanmıştır.
+**Elektrikli bir araca yapılacak performans modifiyesinin sonucunu, araca dokunmadan önce hesaplayan simülatör.**
 
-Elektrikli araçta performansı batarya akımı, motor ve inverter gücü, ısı atımı, ağırlık ve aerodinamik birlikte belirler; sonucu zincirin en zayıf halkası verir. Uygulama her seçimden sonra bu zinciri hesaplar ve **tekere giden gücü o an hangi parçanın sınırladığını** yazar.
+### ▶ [Canlı demo: tarayıcıda hemen açın](https://erenbatmaz45-lab.github.io/ev-performans-simulator/) · [Gerçek ölçümle karşılaştırma ekranı](https://erenbatmaz45-lab.github.io/ev-performans-simulator/#araba-testleri)
 
-> **Önemli:** Dinamometre verisi yalnız **stok** aracı doğrular. Modifiye sonuçları ölçümle doğrulanmamıştır; doğrulanmış stok modelin veri sayfası ve literatür değerleriyle değiştirilmiş hâlidir. Ayrıntı: [Modifiye sonuçları ne kadar güvenilir?](#modifiye-sonuçları-ne-kadar-güvenilir)
+Kurulum gerekmez; masaüstü tarayıcıda en iyi görünür.
+
+![Simülasyon ekranı: modifiye seçimi, sonuçlar, güç zinciri ve 3D araç](docs/img/ekran-simulasyon.png)
+
+## Kısaca
+
+- **Ne yapar:** Batarya, motor, inverter, yazılım, soğutma, aerodinamik, ağırlık, lastik, dişli, diferansiyel ve fren için kademe seçersiniz. Uygulama 0-100 süresini, maksimum hızı, tekere giden gücü, menzili, batarya akımını ve arka arkaya kullanımda ısınmayı hesaplar.
+- **Darboğazı söyler:** Elektrikli araçta performansı zincirin en zayıf halkası belirler. Uygulama tekere giden gücü o an hangi parçanın sınırladığını, o sınır kalkarsa sıradakinin hangisi olacağını gösterir ve bir modifiyenin başka bir parçayı sınırının ötesine zorladığında uyarır.
+- **Gerçek araç verisiyle doğrulanmış:** Taban araç 2019 Nissan Leaf e+ (62 kWh). Model, ABD Argonne National Laboratory'nin dinamometre ölçümleriyle (şehir, otoyol ve sert sürüş döngüleri, saniyelik veri) karşılaştırılır. Modelin kalibrasyonda hiç görmediği döngüde bile döngü enerjisi hatası −%3,9 ile +%4,9 arasındadır (aşağıdaki çapraz doğrulama tablosu).
+- **Kendini denetler:** Her tablo ve sayı koddan üretilir. 142 otomatik test ve gerçek veriyle 44 bağımsız denetim (`npm run verify`) vardır. Hangi değerin ölçümden, hangisinin varsayımdan geldiği tek tek etiketlidir.
+- **Kimin için:** Modifiye kararı vermeden önce "bu parça gerçekten fark yaratır mı, yoksa başka bir parça mı sınırlıyor?" sorusunu yanıtlamak isteyen mühendisler ve yarış takımları.
+
+![Araba Testleri ekranı: simülasyon ve gerçek ölçüm üst üste](docs/img/ekran-araba-testleri.png)
+
+> **Dürüst sınır:** Dinamometre verisi yalnız **stok** aracı doğrular. Modifiye sonuçları ölçümle doğrulanmamıştır; doğrulanmış stok modelin veri sayfası ve literatür değerleriyle değiştirilmiş hâlidir. Ayrıntı: [Modifiye sonuçları ne kadar güvenilir?](#modifiye-sonuçları-ne-kadar-güvenilir)
+
+<details>
+<summary><b>English summary</b></summary>
+
+A browser-based simulator that predicts the effect of performance modifications on an electric vehicle before any hardware is changed. Pick upgrades across 11 categories (battery, motor, inverter, software, cooling, aero, weight, tyres, gearing, differential, brakes). The app computes 0-100 km/h, top speed, wheel power, range, battery current and thermal derating under repeated use, shows which component is limiting wheel power at each speed, and warns when one upgrade pushes another part past its limit. The baseline vehicle is a 2019 Nissan Leaf e+. The stock model is calibrated and validated against Argonne National Laboratory chassis-dynamometer data. On a drive cycle left out of calibration, cycle energy error stays between −3.9% and +4.9%. Every table is generated from code; 142 automated tests and 44 independent checks guard the results. **[Live demo](https://erenbatmaz45-lab.github.io/ev-performans-simulator/)** (the interface is in Turkish).
+
+</details>
 
 ## Nasıl çalıştırılır
 
